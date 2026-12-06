@@ -16,13 +16,24 @@ public class MainActivity extends Activity {
  final int bg=0xff15181e,panel=0xff303640,accent=0xff365c85,light=0xfff1f4f7;
  SharedPreferences prefs;TextView status,device;LinearLayout controls;Button connect;FireClient client,pending;
  boolean busy,paired,commandPending;
+ int stepMode=1;
+ final int[] stepMillis={0,100,350,900};
+ final String[] stepNames={"Single","Fine","Medium","Long"};
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("devices",MODE_PRIVATE);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(14),dp(16),dp(16));root.setBackgroundColor(bg);scroll.addView(root);setContentView(scroll);
- TextView title=label("Local Fire Remote v0.2",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
+ TextView title=label("Local Fire Remote v0.3",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
  LinearLayout devices=row(root);connect=button("Devices",true);devices.addView(connect,weight(54));connect.setOnClickListener(v->devices());
  controls=new LinearLayout(this);controls.setOrientation(1);root.addView(controls);
  LinearLayout wakeRow=row(controls);add(wakeRow,"Wake",false,()->wake());add(wakeRow,"Power",false,()->confirmPower());
+ stepMode=Math.max(0,Math.min(3,prefs.getInt("stepMode",1)));
+ TextView stepLabel=label("Movement step: "+stepNames[stepMode],14);controls.addView(stepLabel);
+ LinearLayout steps=row(controls);
+ final Button[] stepButtons=new Button[4];
+ for(int i=0;i<4;i++){
+  final int n=i;Button b=button(stepNames[i],stepMode==i);stepButtons[i]=b;b.setTextSize(13);steps.addView(b,weight(44));
+  b.setOnClickListener(v->{stepMode=n;prefs.edit().putInt("stepMode",n).apply();stepLabel.setText("Movement step: "+stepNames[n]);for(int j=0;j<4;j++){GradientDrawable d=new GradientDrawable();d.setColor(j==n?accent:panel);d.setCornerRadius(dp(16));stepButtons[j].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),d,null));}});
+ }
  String[][] keys={{"","▲",""},{"◀","OK","▶"},{"","▼",""}};
  String[][] actions={{"","dpad_up",""},{"dpad_left","select","dpad_right"},{"","dpad_down",""}};
  for(int i=0;i<3;i++){LinearLayout r=row(controls);for(int j=0;j<3;j++){String a=actions[i][j];if(a.isEmpty())r.addView(new View(this),weight(74));else{Button b=button(keys[i][j],a.equals("select"));b.setTextSize(26);b.setContentDescription(a);r.addView(b,weight(74));if(a.equals("select"))b.setOnClickListener(v->command(c->c.key(a)));else repeat(b,a);}}}
@@ -43,7 +54,7 @@ public class MainActivity extends Activity {
  String failure(Exception e){if(e instanceof FireClient.HttpError){int c=((FireClient.HttpError)e).code;if(c==401||c==403)return "Pairing rejected — re-pair in Devices";}if(e instanceof java.net.SocketTimeoutException||e instanceof java.net.ConnectException)return "TV unreachable — check Wi-Fi";return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
  interface Work{void run()throws Exception;}
  void job(String s,Work w,Runnable success){if(busy)return;busy=true;connect.setEnabled(false);message(s);io.execute(()->{try{w.run();runOnUiThread(()->{if(isDestroyed())return;busy=false;connect.setEnabled(true);success.run();});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy=false;connect.setEnabled(true);message(s+" — "+failure(e));});}});}
- void select(String ip){if(busy)return;try{String t=prefs.getString("token:"+ip,""),f=prefs.getString("cert:"+ip,"");if(t.isEmpty()||f.isEmpty()){pair(ip);return;}FireClient c=new FireClient(ip,t,f);client=c;device.setText(ip);prefs.edit().putString("last",ip).apply();enableControls(true);job("Checking saved connection…",c::reconnect,()->message("Connected"));}catch(Exception e){message(failure(e));}}
+ void select(String ip){if(busy)return;try{String t=prefs.getString("token:"+ip,""),f=prefs.getString("cert:"+ip,"");if(t.isEmpty()||f.isEmpty()){pair(ip);return;}FireClient c=new FireClient(ip,t,f);client=c;device.setText(ip);prefs.edit().putString("last",ip).apply();enableControls(true);message("Saved pairing — ready to control");}catch(Exception e){message(failure(e));}}
  void pair(String ip){try{FireClient c=new FireClient(ip,"","");pending=c;job("Requesting pairing PIN…",c::startPair,()->pinDialog(c));}catch(Exception e){message(failure(e));}}
  void pinDialog(FireClient c){EditText input=new EditText(this);input.setInputType(InputType.TYPE_CLASS_NUMBER);input.setHint("4-digit PIN");input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
  AlertDialog d=new AlertDialog.Builder(this).setTitle("Enter the PIN on your TV").setMessage("Pair only with your own TV on trusted Wi-Fi.").setView(input).setNegativeButton("Cancel",(a,b)->{pending=null;message("Pairing cancelled");}).setPositiveButton("Pair",null).create();
@@ -53,7 +64,33 @@ public class MainActivity extends Activity {
  void discover(){List<String> found=new ArrayList<>();job("Looking for Fire TVs…",()->{WifiManager wifi=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);WifiManager.MulticastLock lock=wifi==null?null:wifi.createMulticastLock("fire-discovery");try{if(lock!=null)lock.acquire();found.addAll(Discovery.scan());}finally{if(lock!=null&&lock.isHeld())lock.release();}},()->{if(found.isEmpty()){message("No TVs discovered — try manual IP");manual();return;}new AlertDialog.Builder(this).setTitle("Select a Fire TV").setItems(found.toArray(new String[0]),(d,i)->select(found.get(i))).setNeutralButton("Manual IP",(d,w)->manual()).setNegativeButton("Cancel",null).show();});}
  interface Command{void send(FireClient c)throws Exception;}
  void command(Command cmd){FireClient c=client;if(c==null||!paired||busy||commandPending)return;commandPending=true;io.execute(()->{try{cmd.send(c);runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Connected");});}catch(Exception e){runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Command failed — "+failure(e));});}});}
- void repeat(Button b,String key){b.setOnTouchListener(new View.OnTouchListener(){boolean held;final Runnable tick=new Runnable(){public void run(){if(!held||!b.isEnabled())return;command(c->c.key(key));handler.postDelayed(this,150);}};public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:held=true;b.setPressed(true);b.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);command(c->c.key(key));handler.postDelayed(tick,350);return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:held=false;b.setPressed(false);handler.removeCallbacks(tick);return true;default:return true;}}});b.setOnClickListener(v->command(c->c.key(key)));}
+ void sendDirection(String key){
+  final int ms=stepMillis[stepMode];
+  command(c->c.direction(key,ms));
+ }
+ void repeat(Button b,String key){
+  b.setOnTouchListener(new View.OnTouchListener(){
+   boolean held;
+   final Runnable tick=new Runnable(){public void run(){
+    if(!held||!b.isEnabled()||!hasWindowFocus()){held=false;b.setPressed(false);return;}
+    if(!busy&&!commandPending)sendDirection(key);
+    handler.postDelayed(this,100);
+   }};
+   public boolean onTouch(View v,MotionEvent e){
+    switch(e.getActionMasked()){
+     case MotionEvent.ACTION_DOWN:
+      if(!b.isEnabled())return false;
+      held=true;b.setPressed(true);b.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+      sendDirection(key);handler.postDelayed(tick,Math.max(420,stepMillis[stepMode]+200));return true;
+     case MotionEvent.ACTION_UP:
+     case MotionEvent.ACTION_CANCEL:
+      held=false;b.setPressed(false);handler.removeCallbacks(tick);return true;
+     default:return true;
+    }
+   }
+  });
+  b.setOnClickListener(v->sendDirection(key));
+ }
  void wake(){command(c->{c.wake();Thread.sleep(500);c.status();});}
  void confirmPower(){new AlertDialog.Builder(this).setTitle("Toggle TV power?").setMessage("Works only on supported devices or HDMI-CEC setups.").setNegativeButton("Cancel",null).setPositiveButton("Toggle",(d,w)->command(c->c.key("power"))).show();}
  void keyboard(){EditText input=new EditText(this);input.setHint("Type here");new AlertDialog.Builder(this).setTitle("Send text to Fire TV").setMessage("Open a text field on your TV first.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Send",(d,w)->command(c->c.text(input.getText().toString()))).show();}

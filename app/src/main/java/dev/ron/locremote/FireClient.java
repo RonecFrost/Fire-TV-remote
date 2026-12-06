@@ -68,6 +68,22 @@ final class FireClient {
  void status()throws Exception{request("GET","/v1/FireTV/status",null,false);}
  void reconnect()throws Exception{try{status();}catch(IOException e){if(e instanceof HttpError)throw e;try{wake();}catch(IOException ignored){}Thread.sleep(700);status();}}
  void key(String key)throws Exception{request("POST","/v1/FireTV?action="+key,null,false);}
+ void keyAction(String key,String action)throws Exception{
+  request("POST","/v1/FireTV?action="+key,body("keyActionType",action),false);
+ }
+ void direction(String key,int holdMs)throws Exception{
+  if(!key.matches("dpad_(up|down|left|right)"))throw new IOException("Invalid direction");
+  if(holdMs==0){key(key);return;}
+  // Always attempt key-up even if the down response is lost.
+  Exception failure=null;
+  try{keyAction(key,"keyDown");Thread.sleep(Math.max(60,Math.min(holdMs,1000)));}
+  catch(Exception ex){failure=ex;}
+  finally{
+   try{keyAction(key,"keyUp");}
+   catch(Exception release){if(failure==null)failure=release;else failure.addSuppressed(release);}
+  }
+  if(failure!=null)throw failure;
+ }
  void play()throws Exception{request("POST","/v1/media?action=play",null,false);}
  void scan(String d)throws Exception{request("POST","/v1/media?action=scan",new JSONObject().put("direction",d).put("durationInSeconds","10").put("speed","1"),false);}
  void text(String t)throws Exception{try{request("POST","/v1/FireTV/keyboard",body("text",t),false);}catch(HttpError e){if(e.code!=400&&e.code!=404&&e.code!=405)throw e;request("POST","/v1/FireTV/text",body("text",t),false);}}
