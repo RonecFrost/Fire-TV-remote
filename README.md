@@ -6,3 +6,6 @@ PIN acceptance no longer depends on a second status check. Longer timeouts, conn
 
 ## v0.3
 Directional buttons use the native keyDown/keyUp pair for Fine (100ms), Medium (350ms), and Long (900ms). Single sends a discrete legacy key event. Press-and-hold repeats bounded pulses; the step setting is saved. These durations are not guaranteed pixel distances: the browser controls pointer speed. True mouse tracking is not implemented. Retest on a physical TV.
+
+## v0.4
+Replaces movement presets with a saved slider: single tap, then 25–675 ms in 5 ms increments. Previous Fine/Medium/Long settings migrate to 75/265/675 ms (25% shorter, rounded to the nearest 5 ms). Actual cursor displacement depends on Fire TV and network timing. Directional hold-to-repeat is unchanged.

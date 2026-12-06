@@ -16,24 +16,37 @@ public class MainActivity extends Activity {
  final int bg=0xff15181e,panel=0xff303640,accent=0xff365c85,light=0xfff1f4f7;
  SharedPreferences prefs;TextView status,device;LinearLayout controls;Button connect;FireClient client,pending;
  boolean busy,paired,commandPending;
- int stepMode=1;
- final int[] stepMillis={0,100,350,900};
- final String[] stepNames={"Single","Fine","Medium","Long"};
+ int stepProgress=11;
+ static final int MAX_STEP_PROGRESS=131;
+ static int stepMillis(int p){return p<=0?0:25+(Math.min(MAX_STEP_PROGRESS,p)-1)*5;}
+ String stepText(){int ms=stepMillis(stepProgress);return ms==0?"Movement step: Single tap":"Movement step: "+ms+" ms";}
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("devices",MODE_PRIVATE);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(14),dp(16),dp(16));root.setBackgroundColor(bg);scroll.addView(root);setContentView(scroll);
- TextView title=label("Local Fire Remote v0.3",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
+ TextView title=label("Local Fire Remote v0.4",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
  LinearLayout devices=row(root);connect=button("Devices",true);devices.addView(connect,weight(54));connect.setOnClickListener(v->devices());
  controls=new LinearLayout(this);controls.setOrientation(1);root.addView(controls);
  LinearLayout wakeRow=row(controls);add(wakeRow,"Wake",false,()->wake());add(wakeRow,"Power",false,()->confirmPower());
- stepMode=Math.max(0,Math.min(3,prefs.getInt("stepMode",1)));
- TextView stepLabel=label("Movement step: "+stepNames[stepMode],14);controls.addView(stepLabel);
- LinearLayout steps=row(controls);
- final Button[] stepButtons=new Button[4];
- for(int i=0;i<4;i++){
-  final int n=i;Button b=button(stepNames[i],stepMode==i);stepButtons[i]=b;b.setTextSize(13);steps.addView(b,weight(44));
-  b.setOnClickListener(v->{stepMode=n;prefs.edit().putInt("stepMode",n).apply();stepLabel.setText("Movement step: "+stepNames[n]);for(int j=0;j<4;j++){GradientDrawable d=new GradientDrawable();d.setColor(j==n?accent:panel);d.setCornerRadius(dp(16));stepButtons[j].setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),d,null));}});
- }
+ int oldMode=Math.max(0,Math.min(3,prefs.getInt("stepMode",1)));
+ int[] migrated={0,11,49,131};
+ stepProgress=Math.max(0,Math.min(MAX_STEP_PROGRESS,prefs.getInt("stepProgress",migrated[oldMode])));
+ TextView stepLabel=label(stepText(),14);controls.addView(stepLabel);
+ SeekBar steps=new SeekBar(this);
+ steps.setMax(MAX_STEP_PROGRESS);steps.setProgress(stepProgress);
+ steps.setContentDescription("Directional movement step size");
+ steps.setProgressTintList(ColorStateList.valueOf(0xff80b6ed));
+ steps.setThumbTintList(ColorStateList.valueOf(0xff80b6ed));
+ controls.addView(steps,new LinearLayout.LayoutParams(-1,dp(48)));
+ LinearLayout stepEnds=row(controls);
+ TextView precision=label("Precision",12),distance=label("Long distance",12);
+ distance.setGravity(Gravity.RIGHT);
+ stepEnds.addView(precision,new LinearLayout.LayoutParams(0,-2,1));
+ stepEnds.addView(distance,new LinearLayout.LayoutParams(0,-2,1));
+ steps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+  public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){stepProgress=progress;stepLabel.setText(stepText());if(fromUser)prefs.edit().putInt("stepProgress",progress).apply();}
+  public void onStartTrackingTouch(SeekBar bar){bar.getParent().requestDisallowInterceptTouchEvent(true);}
+  public void onStopTrackingTouch(SeekBar bar){bar.getParent().requestDisallowInterceptTouchEvent(false);prefs.edit().putInt("stepProgress",stepProgress).apply();}
+ });
  String[][] keys={{"","▲",""},{"◀","OK","▶"},{"","▼",""}};
  String[][] actions={{"","dpad_up",""},{"dpad_left","select","dpad_right"},{"","dpad_down",""}};
  for(int i=0;i<3;i++){LinearLayout r=row(controls);for(int j=0;j<3;j++){String a=actions[i][j];if(a.isEmpty())r.addView(new View(this),weight(74));else{Button b=button(keys[i][j],a.equals("select"));b.setTextSize(26);b.setContentDescription(a);r.addView(b,weight(74));if(a.equals("select"))b.setOnClickListener(v->command(c->c.key(a)));else repeat(b,a);}}}
@@ -65,7 +78,7 @@ public class MainActivity extends Activity {
  interface Command{void send(FireClient c)throws Exception;}
  void command(Command cmd){FireClient c=client;if(c==null||!paired||busy||commandPending)return;commandPending=true;io.execute(()->{try{cmd.send(c);runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Connected");});}catch(Exception e){runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Command failed — "+failure(e));});}});}
  void sendDirection(String key){
-  final int ms=stepMillis[stepMode];
+  final int ms=stepMillis(stepProgress);
   command(c->c.direction(key,ms));
  }
  void repeat(Button b,String key){
@@ -81,7 +94,7 @@ public class MainActivity extends Activity {
      case MotionEvent.ACTION_DOWN:
       if(!b.isEnabled())return false;
       held=true;b.setPressed(true);b.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-      sendDirection(key);handler.postDelayed(tick,Math.max(420,stepMillis[stepMode]+200));return true;
+      sendDirection(key);handler.postDelayed(tick,Math.max(420,stepMillis(stepProgress)+200));return true;
      case MotionEvent.ACTION_UP:
      case MotionEvent.ACTION_CANCEL:
       held=false;b.setPressed(false);handler.removeCallbacks(tick);return true;

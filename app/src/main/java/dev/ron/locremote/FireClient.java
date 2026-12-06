@@ -76,7 +76,7 @@ final class FireClient {
   if(holdMs==0){key(key);return;}
   // Always attempt key-up even if the down response is lost.
   Exception failure=null;
-  try{keyAction(key,"keyDown");Thread.sleep(Math.max(60,Math.min(holdMs,1000)));}
+  try{keyAction(key,"keyDown");Thread.sleep(Math.max(25,Math.min(holdMs,675)));}
   catch(Exception ex){failure=ex;}
   finally{
    try{keyAction(key,"keyUp");}
