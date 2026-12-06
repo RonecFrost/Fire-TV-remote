@@ -32,18 +32,18 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.1.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Fire-Remote-0.1
-          path: Local-Fire-Remote-0.1.apk
+          name: Local-Fire-Remote-0.2
+          path: Local-Fire-Remote-0.2.apk
           if-no-files-found: error
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.1 Local-Fire-Remote-0.1.apk --clobber --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.2 Local-Fire-Remote-0.2.apk --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.1 Local-Fire-Remote-0.1.apk --target "$GITHUB_SHA" --title "Local Fire Remote v0.1" --notes "Experimental Android APK. Fire TV compatibility is not yet hardware-tested." --repo "$GITHUB_REPOSITORY"
+            gh release create v0.2 Local-Fire-Remote-0.2.apk --target "$GITHUB_SHA" --title "Local Fire Remote v0.2" --notes "Pairing fixes: longer timeouts, independent PIN acceptance, endpoint diagnostics. Hardware retest required." --repo "$GITHUB_REPOSITORY"
           fi
