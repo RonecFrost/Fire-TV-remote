@@ -9,3 +9,6 @@ Directional buttons use the native keyDown/keyUp pair for Fine (100ms), Medium (
 
 ## v0.4
 Replaces movement presets with a saved slider: single tap, then 25–675 ms in 5 ms increments. Previous Fine/Medium/Long settings migrate to 75/265/675 ms (25% shorter, rounded to the nearest 5 ms). Actual cursor displacement depends on Fire TV and network timing. Directional hold-to-repeat is unchanged.
+
+## v0.4.1
+Rebuild of v0.4; no movement or pairing changes. CI checks ZIP integrity, package metadata, signatures and byte equality of the release download. Debug signing can differ between CI runs; a clean install may be necessary until a private persistent signing key is configured. On installation failure, record the exact Android Package Installer message.
