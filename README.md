@@ -12,3 +12,6 @@ Replaces movement presets with a saved slider: single tap, then 25–675 ms in 5
 
 ## v0.4.1
 Rebuild of v0.4; no movement or pairing changes. CI checks ZIP integrity, package metadata, signatures and byte equality of the release download. Debug signing can differ between CI runs; a clean install may be necessary until a private persistent signing key is configured. On installation failure, record the exact Android Package Installer message.
+
+## v0.5
+Adds a switchable Wi-Fi trackpad mode with drag-to-move, tap-to-select, a dedicated click button and separate saved 25–200% sensitivity (default 75%). The trackpad converts finger movement into bounded directional key pulses; it is not a native Bluetooth mouse. Unsent motion is discarded on release, focus loss or mode switch to reduce cursor drift. Multi-finger gestures are not supported yet. Existing arrows and slider remain available. APK signature and release integrity checks remain enabled.

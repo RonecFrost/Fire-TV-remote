@@ -16,6 +16,18 @@ public class MainActivity extends Activity {
  final int bg=0xff15181e,panel=0xff303640,accent=0xff365c85,light=0xfff1f4f7;
  SharedPreferences prefs;TextView status,device;LinearLayout controls;Button connect;FireClient client,pending;
  boolean busy,paired,commandPending;
+ LinearLayout arrowsPanel,padPanel;
+ TextView padSurface;
+ Button modeButton;
+ boolean padMode,padTouch,padMoved;
+ int padPointer=-1,padSensitivity=75,padGesture=0;
+ long padStartTime;
+ float padLastX,padLastY,padDownX,padDownY,padX,padY;
+ final Runnable padTick=new Runnable(){public void run(){
+  if(!padTouch||!padMode||!paired||!hasWindowFocus()){stopPad();return;}
+  pumpPad();
+  handler.postDelayed(this,35);
+ }};
  int stepProgress=11;
  static final int MAX_STEP_PROGRESS=131;
  static int stepMillis(int p){return p<=0?0:25+(Math.min(MAX_STEP_PROGRESS,p)-1)*5;}
@@ -23,21 +35,24 @@ public class MainActivity extends Activity {
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("devices",MODE_PRIVATE);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(14),dp(16),dp(16));root.setBackgroundColor(bg);scroll.addView(root);setContentView(scroll);
- TextView title=label("Local Fire Remote v0.4.1",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
+ TextView title=label("Local Fire Remote v0.5",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
  LinearLayout devices=row(root);connect=button("Devices",true);devices.addView(connect,weight(54));connect.setOnClickListener(v->devices());
  controls=new LinearLayout(this);controls.setOrientation(1);root.addView(controls);
  LinearLayout wakeRow=row(controls);add(wakeRow,"Wake",false,()->wake());add(wakeRow,"Power",false,()->confirmPower());
+ LinearLayout modeRow=row(controls);
+ modeButton=button("Switch to trackpad",true);modeRow.addView(modeButton,weight(48));
+ arrowsPanel=new LinearLayout(this);arrowsPanel.setOrientation(1);controls.addView(arrowsPanel);
  int oldMode=Math.max(0,Math.min(3,prefs.getInt("stepMode",1)));
  int[] migrated={0,11,49,131};
  stepProgress=Math.max(0,Math.min(MAX_STEP_PROGRESS,prefs.getInt("stepProgress",migrated[oldMode])));
- TextView stepLabel=label(stepText(),14);controls.addView(stepLabel);
+ TextView stepLabel=label(stepText(),14);arrowsPanel.addView(stepLabel);
  SeekBar steps=new SeekBar(this);
  steps.setMax(MAX_STEP_PROGRESS);steps.setProgress(stepProgress);
  steps.setContentDescription("Directional movement step size");
  steps.setProgressTintList(ColorStateList.valueOf(0xff80b6ed));
  steps.setThumbTintList(ColorStateList.valueOf(0xff80b6ed));
- controls.addView(steps,new LinearLayout.LayoutParams(-1,dp(48)));
- LinearLayout stepEnds=row(controls);
+ arrowsPanel.addView(steps,new LinearLayout.LayoutParams(-1,dp(48)));
+ LinearLayout stepEnds=row(arrowsPanel);
  TextView precision=label("Precision",12),distance=label("Long distance",12);
  distance.setGravity(Gravity.RIGHT);
  stepEnds.addView(precision,new LinearLayout.LayoutParams(0,-2,1));
@@ -49,7 +64,10 @@ public class MainActivity extends Activity {
  });
  String[][] keys={{"","▲",""},{"◀","OK","▶"},{"","▼",""}};
  String[][] actions={{"","dpad_up",""},{"dpad_left","select","dpad_right"},{"","dpad_down",""}};
- for(int i=0;i<3;i++){LinearLayout r=row(controls);for(int j=0;j<3;j++){String a=actions[i][j];if(a.isEmpty())r.addView(new View(this),weight(74));else{Button b=button(keys[i][j],a.equals("select"));b.setTextSize(26);b.setContentDescription(a);r.addView(b,weight(74));if(a.equals("select"))b.setOnClickListener(v->command(c->c.key(a)));else repeat(b,a);}}}
+ for(int i=0;i<3;i++){LinearLayout r=row(arrowsPanel);for(int j=0;j<3;j++){String a=actions[i][j];if(a.isEmpty())r.addView(new View(this),weight(74));else{Button b=button(keys[i][j],a.equals("select"));b.setTextSize(26);b.setContentDescription(a);r.addView(b,weight(74));if(a.equals("select"))b.setOnClickListener(v->command(c->c.key(a)));else repeat(b,a);}}}
+ createTrackpad();
+ modeButton.setOnClickListener(v->setPadMode(!padMode));
+ setPadMode(prefs.getBoolean("padMode",false));
  LinearLayout nav=row(controls);add(nav,"Back",false,()->command(c->c.key("back")));add(nav,"Home",true,()->command(c->c.key("home")));add(nav,"Menu",false,()->command(c->c.key("menu")));
  LinearLayout media=row(controls);add(media,"Rewind",false,()->command(c->c.scan("backward")));add(media,"Play / Pause",false,()->command(FireClient::play));add(media,"Forward",false,()->command(c->c.scan("forward")));
  LinearLayout extra=row(controls);add(extra,"Keyboard",false,()->keyboard());add(extra,"Apps",false,()->apps());
@@ -104,6 +122,105 @@ public class MainActivity extends Activity {
   });
   b.setOnClickListener(v->sendDirection(key));
  }
+ void createTrackpad(){
+  padPanel=new LinearLayout(this);padPanel.setOrientation(1);controls.addView(padPanel);
+  padSensitivity=Math.max(25,Math.min(200,prefs.getInt("padSensitivity",75)));
+  TextView sensitivity=label("Trackpad sensitivity: "+padSensitivity+"%",14);padPanel.addView(sensitivity);
+  SeekBar slider=new SeekBar(this);slider.setMax(35);slider.setProgress((padSensitivity-25)/5);
+  slider.setProgressTintList(ColorStateList.valueOf(0xff80b6ed));slider.setThumbTintList(ColorStateList.valueOf(0xff80b6ed));
+  slider.setContentDescription("Trackpad sensitivity");
+  padPanel.addView(slider,new LinearLayout.LayoutParams(-1,dp(44)));
+  slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   public void onProgressChanged(SeekBar bar,int progress,boolean fromUser){padSensitivity=25+progress*5;sensitivity.setText("Trackpad sensitivity: "+padSensitivity+"%");if(fromUser)prefs.edit().putInt("padSensitivity",padSensitivity).apply();}
+   public void onStartTrackingTouch(SeekBar bar){bar.getParent().requestDisallowInterceptTouchEvent(true);}
+   public void onStopTrackingTouch(SeekBar bar){bar.getParent().requestDisallowInterceptTouchEvent(false);}
+  });
+  padSurface=label("TRACKPAD\n\nDrag to move\nTap to select",18);
+  padSurface.setGravity(Gravity.CENTER);padSurface.setContentDescription("Trackpad: drag to move, tap to select");padSurface.setClickable(true);padSurface.setFocusable(true);
+  paintPad(false);
+  LinearLayout.LayoutParams surfaceParams=new LinearLayout.LayoutParams(-1,dp(230));surfaceParams.setMargins(dp(4),dp(4),dp(4),dp(4));padPanel.addView(padSurface,surfaceParams);
+  padSurface.setOnClickListener(v->padClick());
+  padSurface.setOnTouchListener((v,event)->handlePad(event));
+  LinearLayout clicks=row(padPanel);add(clicks,"Click / OK",true,()->padClick());
+ }
+ void paintPad(boolean active){
+  if(padSurface==null)return;
+  GradientDrawable d=new GradientDrawable();d.setColor(active?0xff263b50:0xff222831);d.setStroke(dp(1),active?0xff80b6ed:0xff465365);d.setCornerRadius(dp(18));padSurface.setBackground(d);
+ }
+ void setPadMode(boolean on){
+  stopPad();padGesture++;padMode=on;
+  arrowsPanel.setVisibility(on?View.GONE:View.VISIBLE);
+  padPanel.setVisibility(on?View.VISIBLE:View.GONE);
+  modeButton.setText(on?"Switch to arrows":"Switch to trackpad");
+  prefs.edit().putBoolean("padMode",on).apply();
+ }
+ void stopPad(){
+  handler.removeCallbacks(padTick);
+  padTouch=false;padPointer=-1;padX=padY=0;
+  if(padSurface!=null){padSurface.getParent().requestDisallowInterceptTouchEvent(false);paintPad(false);}
+ }
+ void padClick(){
+  if(!padMode||!paired||busy||client==null)return;
+  final FireClient expected=client;final int gesture=padGesture;
+  final long expires=SystemClock.uptimeMillis()+1000;
+  Runnable click=new Runnable(){public void run(){
+   if(!padMode||!paired||busy||client!=expected||gesture!=padGesture||!hasWindowFocus()||isDestroyed())return;
+   if(commandPending){if(SystemClock.uptimeMillis()<expires)handler.postDelayed(this,35);return;}
+   command(c->c.key("select"));
+  }};
+  click.run();
+ }
+ boolean handlePad(MotionEvent event){
+  if(!padMode||!paired||busy||!padSurface.isEnabled()){stopPad();return false;}
+  switch(event.getActionMasked()){
+   case MotionEvent.ACTION_DOWN:
+    stopPad();padGesture++;padTouch=true;padMoved=false;padPointer=event.getPointerId(0);
+    padDownX=padLastX=event.getX();padDownY=padLastY=event.getY();padStartTime=SystemClock.uptimeMillis();
+    padSurface.getParent().requestDisallowInterceptTouchEvent(true);paintPad(true);handler.postDelayed(padTick,35);return true;
+   case MotionEvent.ACTION_POINTER_DOWN:
+    // Ignore multi-finger gestures until a new single-finger gesture starts.
+    stopPad();padGesture++;return true;
+   case MotionEvent.ACTION_MOVE:
+    if(!padTouch)return true;
+    int index=event.findPointerIndex(padPointer);if(index<0){stopPad();return true;}
+    float x=event.getX(index),y=event.getY(index);
+    if(!padMoved){
+     float dx=x-padDownX,dy=y-padDownY;
+     if(Math.hypot(dx,dy)<dp(6))return true;
+     padMoved=true;
+    }
+    float density=getResources().getDisplayMetrics().density;
+    float gain=padSensitivity/100f;
+    padX=clampPad(padX+(x-padLastX)/density*gain);
+    padY=clampPad(padY+(y-padLastY)/density*gain);
+    padLastX=x;padLastY=y;pumpPad();return true;
+   case MotionEvent.ACTION_UP:
+    if(!padTouch)return true;
+    boolean click=!padMoved&&SystemClock.uptimeMillis()-padStartTime<350
+      &&Math.hypot(event.getX()-padDownX,event.getY()-padDownY)<dp(6);
+    if(!click&&padMoved)pumpPad();
+    stopPad();
+    if(click){padSurface.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);padSurface.performClick();}
+    return true;
+   case MotionEvent.ACTION_CANCEL:stopPad();padGesture++;return true;
+   default:return true;
+  }
+ }
+ float clampPad(float value){return Math.max(-90f,Math.min(90f,value));}
+ void pumpPad(){
+  if(!padTouch||!padMode||!paired||busy||commandPending||client==null)return;
+  // Coalesce drag deltas into bounded directional pulses, alternating axes when possible.
+  boolean horizontal=Math.abs(padX)>=Math.abs(padY);
+  float value=horizontal?padX:padY;
+  if(Math.abs(value)<3f)return;
+  float amount=Math.min(55f,Math.abs(value));
+  int ms=Math.max(25,Math.min(165,Math.round(amount*3f)));
+  String key=horizontal?(value>0?"dpad_right":"dpad_left"):(value>0?"dpad_down":"dpad_up");
+  if(horizontal)padX-=Math.copySign(amount,value);else padY-=Math.copySign(amount,value);
+  command(c->c.direction(key,ms));
+ }
+ @Override protected void onPause(){stopPad();padGesture++;super.onPause();}
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){stopPad();padGesture++;}}
  void wake(){command(c->{c.wake();Thread.sleep(500);c.status();});}
  void confirmPower(){new AlertDialog.Builder(this).setTitle("Toggle TV power?").setMessage("Works only on supported devices or HDMI-CEC setups.").setNegativeButton("Cancel",null).setPositiveButton("Toggle",(d,w)->command(c->c.key("power"))).show();}
  void keyboard(){EditText input=new EditText(this);input.setHint("Type here");new AlertDialog.Builder(this).setTitle("Send text to Fire TV").setMessage("Open a text field on your TV first.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Send",(d,w)->command(c->c.text(input.getText().toString()))).show();}
