@@ -21,3 +21,6 @@ Shared Hold/Release button in both arrow and trackpad modes. Hold sends select k
 
 ## v0.7
 Native black/orange restyle. Custom circular wheel remains usable in both modes; gray trackpad expands upward above the shared slider while the wheel shrinks and moves up. Closing it centers and enlarges the wheel. Slider shows arrow step in Arrows mode and trackpad sensitivity in Trackpad mode. Existing Hold/Release behavior, pairing and controls remain; Devices/Wake/Power move into header menu. Visuals and touch hit testing need physical-phone testing. APK release integrity checks unchanged.
+
+## v0.7.1
+Recover from a connection refusal or a TCP connection timeout before sending a command by activating the remote service through DIAL and waiting for port 8080. Recovery is bounded and rate-limited; response timeouts are not automatically replayed. Pairing remains intact. Manual Reconnect in header menu, tappable compact diagnostics, explicit Legacy keyboard option. Browser text-entry support and recovery still require physical-device testing.

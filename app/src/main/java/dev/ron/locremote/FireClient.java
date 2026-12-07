@@ -9,6 +9,7 @@ import org.json.JSONObject;
 final class FireClient {
  final String ip;
  private SSLSocketFactory pairingTls, commandTls;
+ private long lastRecoveryNanos=0;
  String token,fingerprint;
  FireClient(String ip,String token,String fingerprint)throws Exception {
   if(!ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))throw new IOException("Enter a local IPv4 address");
@@ -36,37 +37,78 @@ final class FireClient {
   }},new SecureRandom());SSLSocketFactory factory=ctx.getSocketFactory();if(pair)pairingTls=factory;else commandTls=factory;return factory;
  }
  static final class HttpError extends IOException{final int code;HttpError(int c){super("TV replied HTTP "+c);code=c;}}
+ static final class BeforeSend extends IOException{
+  BeforeSend(String path,IOException cause){super(path+": could not connect to TV ("+cause.getMessage()+")",cause);}
+ }
  String request(String method,String path,JSONObject body,boolean pair)throws Exception{
+  try{return requestOnce(method,path,body,pair);}
+  catch(BeforeSend first){
+   if(pair)throw first;
+   long now=System.nanoTime();
+   if(lastRecoveryNanos!=0&&now-lastRecoveryNanos<5000000000L)throw first;
+   lastRecoveryNanos=now;
+   try{activateRemote();}catch(Exception wakeError){first.addSuppressed(wakeError);throw new IOException("TV remote service unavailable — check TV Wi-Fi or use Devices to rediscover",first);}
+   // Only retry a proven pre-send connection failure. Never replay a read timeout.
+   return requestOnce(method,path,body,false);
+  }
+ }
+ String requestOnce(String method,String path,JSONObject body,boolean pair)throws Exception{
   HttpsURLConnection c=(HttpsURLConnection)new URL("https://"+ip+":8080"+path).openConnection();
   try{
-   c.setSSLSocketFactory(tls(pair));c.setHostnameVerifier((h,s)->ip.equals(h));c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(pair?15000:6000);c.setRequestMethod(method);
+   c.setSSLSocketFactory(tls(pair));c.setHostnameVerifier((h,s)->ip.equals(h));c.setInstanceFollowRedirects(false);c.setConnectTimeout(pair?5000:3000);c.setReadTimeout(pair?15000:6000);c.setRequestMethod(method);
    c.setRequestProperty("Connection","close");c.setRequestProperty("User-Agent","okhttp/4.10.0");c.setRequestProperty("X-Api-Key","0987654321");c.setRequestProperty("Content-Type","application/json; charset=utf-8");
    if(!pair&&token!=null&&!token.isEmpty())c.setRequestProperty("X-Client-Token",token);
-   if(method.equals("POST")){byte[] b=body==null?new byte[0]:body.toString().getBytes(StandardCharsets.UTF_8);c.setDoOutput(true);c.setFixedLengthStreamingMode(b.length);try(OutputStream o=c.getOutputStream()){o.write(b);}}
+   byte[] payload=null;
+   if(method.equals("POST")){payload=body==null?new byte[0]:body.toString().getBytes(StandardCharsets.UTF_8);c.setDoOutput(true);c.setFixedLengthStreamingMode(payload.length);}
+   // Establish the TCP/TLS connection before writing any command bytes.
+   try{c.connect();}
+   catch(ConnectException e){throw new BeforeSend(path,e);}
+   catch(SocketTimeoutException e){
+    String detail=String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+    if(detail.contains("connect")&&!detail.contains("read"))throw new BeforeSend(path,e);
+    throw e;
+   }
+   if(payload!=null){try(OutputStream o=c.getOutputStream()){o.write(payload);}}
    int code=c.getResponseCode();if(code<200||code>=300)throw new HttpError(code);
-   if(!path.endsWith("/pin/verify"))return "";
+   if(!path.endsWith("/pin/verify")&&!method.equals("GET"))return "";
    try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
     byte[] b=new byte[1024];int n;
     while((n=in.read(b))!=-1){
-     if(out.size()+n>16384)throw new IOException("Pairing response too large");
+     if(out.size()+n>65536)throw new IOException("TV response too large");
      out.write(b,0,n);
      String partial=out.toString("UTF-8").trim();
      if(partial.endsWith("}")){try{new JSONObject(partial);return partial;}catch(org.json.JSONException ignored){}}
     }
     return out.toString("UTF-8");
    }
-  }catch(SocketTimeoutException e){throw new IOException(path+": timed out ("+e.getMessage()+")",e);}
-  catch(ConnectException e){throw new IOException(path+": connection refused",e);}
+  }catch(SocketTimeoutException e){throw new IOException(path+": response timed out; command may already have been received",e);}
+  catch(ConnectException e){throw new BeforeSend(path,e);}
   finally{c.disconnect();}
  }
  void wake()throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL("http://"+ip+":8009/apps/FireTVRemote").openConnection();
   try{c.setInstanceFollowRedirects(false);c.setConnectTimeout(2200);c.setReadTimeout(2200);c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(0);try(OutputStream out=c.getOutputStream()){}int code=c.getResponseCode();if(code<200||code>=300)throw new HttpError(code);}finally{c.disconnect();}
  }
- void startPair()throws Exception{try{wake();}catch(IOException ignored){}request("POST","/v1/FireTV/pin/display",body("friendlyName","Local Fire Remote"),true);}
+ void activateRemote()throws Exception{
+  Exception dialError=null;
+  try{wake();}catch(Exception e){dialError=e;}
+  long deadline=System.nanoTime()+6500000000L;
+  IOException last=null;
+  do{
+   try(Socket probe=new Socket()){
+    probe.connect(new InetSocketAddress(ip,8080),650);
+    return;
+   }catch(IOException e){last=e;}
+   Thread.sleep(300);
+  }while(System.nanoTime()<deadline);
+  IOException error=new IOException("Fire TV remote service did not start",last);
+  if(dialError!=null)error.addSuppressed(dialError);
+  throw error;
+ }
+ void startPair()throws Exception{try{activateRemote();}catch(IOException ignored){}request("POST","/v1/FireTV/pin/display",body("friendlyName","Local Fire Remote"),true);}
  void verify(String pin)throws Exception{if(!pin.matches("[0-9]{4}"))throw new IOException("Enter four digits");String r=request("POST","/v1/FireTV/pin/verify",body("pin",pin),true);if(r.trim().isEmpty())throw new IOException("PIN verification returned no token; request a fresh PIN");token=new JSONObject(r).optString("description","").trim();if(token.isEmpty())throw new IOException("PIN rejected — request a new PIN");}
  void status()throws Exception{request("GET","/v1/FireTV/status",null,false);}
- void reconnect()throws Exception{try{status();}catch(IOException e){if(e instanceof HttpError)throw e;try{wake();}catch(IOException ignored){}Thread.sleep(700);status();}}
+ void reconnect()throws Exception{lastRecoveryNanos=0;status();}
  void key(String key)throws Exception{request("POST","/v1/FireTV?action="+key,null,false);}
  void keyAction(String key,String action)throws Exception{
   request("POST","/v1/FireTV?action="+key,body("keyActionType",action),false);
@@ -86,6 +128,7 @@ final class FireClient {
  }
  void play()throws Exception{request("POST","/v1/media?action=play",null,false);}
  void scan(String d)throws Exception{request("POST","/v1/media?action=scan",new JSONObject().put("direction",d).put("durationInSeconds","10").put("speed","1"),false);}
- void text(String t)throws Exception{try{request("POST","/v1/FireTV/keyboard",body("text",t),false);}catch(HttpError e){if(e.code!=400&&e.code!=404&&e.code!=405)throw e;request("POST","/v1/FireTV/text",body("text",t),false);}}
+ void text(String t)throws Exception{try{request("POST","/v1/FireTV/keyboard",body("text",t),false);}catch(HttpError e){if(e.code!=400&&e.code!=404&&e.code!=405&&e.code!=501)throw e;legacyText(t);}}
+ void legacyText(String t)throws Exception{request("POST","/v1/FireTV/text",body("text",t),false);}
  void launch(String p)throws Exception{if(!p.matches("[a-zA-Z0-9_.]+"))throw new IOException("Invalid package");request("POST","/v1/FireTV/app/"+p,null,false);}
 }

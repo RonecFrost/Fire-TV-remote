@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
   device=label("No device selected",13);device.setTextColor(0xffbdbdbd);titles.addView(device);
   connect=button("⋮",false);connect.setTextSize(26);connect.setContentDescription("Device and power menu");
   header.addView(connect,new LinearLayout.LayoutParams(dp(45),dp(48)));connect.setOnClickListener(v->headerMenu());
-  status=label("Choose your Fire TV",12);status.setTextColor(0xffb8b8b8);status.setPadding(dp(5),dp(2),dp(5),dp(5));root.addView(status);
+  status=label("Choose your Fire TV",12);status.setMaxLines(2);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Connection details").setMessage(status.getText()).setPositiveButton("OK",null).show());status.setTextColor(0xffb8b8b8);status.setPadding(dp(5),dp(2),dp(5),dp(5));root.addView(status);
   line(root);
   controls=new LinearLayout(this);controls.setOrientation(1);root.addView(controls);
   LinearLayout modeRow=row(controls);
@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.7").setItems(new String[]{"Devices","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(i==1){if(paired)wake();else devices();}else if(paired)confirmPower();else devices();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.7.1").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){
@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
  String failure(Exception e){if(e instanceof FireClient.HttpError){int c=((FireClient.HttpError)e).code;if(c==401||c==403)return "Pairing rejected — re-pair in Devices";}if(e instanceof java.net.SocketTimeoutException||e instanceof java.net.ConnectException)return "TV unreachable — check Wi-Fi";return e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();}
  interface Work{void run()throws Exception;}
  void job(String s,Work w,Runnable success){if(busy)return;busy=true;connect.setEnabled(false);message(s);io.execute(()->{try{w.run();runOnUiThread(()->{if(isDestroyed())return;busy=false;connect.setEnabled(true);success.run();});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy=false;connect.setEnabled(true);message(s+" — "+failure(e));});}});}
- void select(String ip){if(busy)return;try{String t=prefs.getString("token:"+ip,""),f=prefs.getString("cert:"+ip,"");if(t.isEmpty()||f.isEmpty()){pair(ip);return;}FireClient c=new FireClient(ip,t,f);client=c;device.setText(ip);prefs.edit().putString("last",ip).apply();enableControls(true);message("Saved pairing — ready to control");}catch(Exception e){message(failure(e));}}
+ void select(String ip){if(busy)return;try{String t=prefs.getString("token:"+ip,""),f=prefs.getString("cert:"+ip,"");if(t.isEmpty()||f.isEmpty()){pair(ip);return;}FireClient c=new FireClient(ip,t,f);client=c;device.setText(ip);prefs.edit().putString("last",ip).apply();enableControls(true);message("Saved pairing — reconnects on first command");}catch(Exception e){message(failure(e));}}
  void pair(String ip){try{FireClient c=new FireClient(ip,"","");pending=c;job("Requesting pairing PIN…",c::startPair,()->pinDialog(c));}catch(Exception e){message(failure(e));}}
  void pinDialog(FireClient c){EditText input=new EditText(this);input.setInputType(InputType.TYPE_CLASS_NUMBER);input.setHint("4-digit PIN");input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
  AlertDialog d=new AlertDialog.Builder(this).setTitle("Enter the PIN on your TV").setMessage("Pair only with your own TV on trusted Wi-Fi.").setView(input).setNegativeButton("Cancel",(a,b)->{pending=null;message("Pairing cancelled");}).setPositiveButton("Pair",null).create();
@@ -345,9 +345,9 @@ public class MainActivity extends Activity {
  }
  @Override protected void onPause(){if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();super.onPause();}
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();}}
- void wake(){command(c->{c.wake();Thread.sleep(500);c.status();});}
+ void wake(){command(c->{c.activateRemote();c.status();});}
  void confirmPower(){new AlertDialog.Builder(this).setTitle("Toggle TV power?").setMessage("Works only on supported devices or HDMI-CEC setups.").setNegativeButton("Cancel",null).setPositiveButton("Toggle",(d,w)->command(c->c.key("power"))).show();}
- void keyboard(){EditText input=new EditText(this);input.setHint("Type here");new AlertDialog.Builder(this).setTitle("Send text to Fire TV").setMessage("Open a text field on your TV first.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Send",(d,w)->command(c->c.text(input.getText().toString()))).show();}
+ void keyboard(){EditText input=new EditText(this);input.setHint("Type here");new AlertDialog.Builder(this).setTitle("Send text to Fire TV").setMessage("Open a TV text field first. Use Legacy if Send succeeds but no text appears. Some browser keyboards do not accept remote text.").setView(input).setNegativeButton("Cancel",null).setNeutralButton("Legacy",(d,w)->{String t=input.getText().toString();command(c->c.legacyText(t));}).setPositiveButton("Send",(d,w)->{String t=input.getText().toString();command(c->c.text(t));}).show();}
  void apps(){String[] names={"Netflix","YouTube","Prime Video","Disney+"};String[] packages={"com.netflix.ninja","com.amazon.firetv.youtube","com.amazon.cloud9","com.disney.disneyplus"};new AlertDialog.Builder(this).setTitle("Launch installed app").setItems(names,(d,i)->command(c->c.launch(packages[i]))).show();}
  final class Wheel extends View {
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
