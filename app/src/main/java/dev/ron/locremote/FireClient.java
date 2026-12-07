@@ -82,7 +82,7 @@ final class FireClient {
     return out.toString("UTF-8");
    }
   }catch(SocketTimeoutException e){throw new IOException(path+": response timed out; command may already have been received",e);}
-  catch(ConnectException e){throw new BeforeSend(path,e);}
+  catch(ConnectException e){throw new IOException(path+": connection lost; delivery not confirmed",e);}
   finally{c.disconnect();}
  }
  void wake()throws Exception{
