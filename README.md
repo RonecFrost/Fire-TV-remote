@@ -18,3 +18,6 @@ Adds a switchable Wi-Fi trackpad mode with drag-to-move, tap-to-select, a dedica
 
 ## v0.6
 Shared Hold/Release button in both arrow and trackpad modes. Hold sends select keyDown, Release sends select keyUp; use arrows or trackpad while held. Mode changes preserve the hold. OK releases an active hold, other non-movement buttons release before their normal action can be used, and leaving the app or losing focus attempts release. Failed release can be retried. Actual scrollbar dragging depends on whether the TV browser maps held Select to a mouse-button hold. No native mouse-wheel support yet.
+
+## v0.7
+Native black/orange restyle. Custom circular wheel remains usable in both modes; gray trackpad expands upward above the shared slider while the wheel shrinks and moves up. Closing it centers and enlarges the wheel. Slider shows arrow step in Arrows mode and trackpad sensitivity in Trackpad mode. Existing Hold/Release behavior, pairing and controls remain; Devices/Wake/Power move into header menu. Visuals and touch hit testing need physical-phone testing. APK release integrity checks unchanged.

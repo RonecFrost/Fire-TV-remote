@@ -32,38 +32,38 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.6.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.7.apk
       - name: Verify APK before publishing
         shell: bash
         run: |
-          APK=Local-Fire-Remote-0.6.apk
+          APK=Local-Fire-Remote-0.7.apk
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee apk-metadata.txt
-          grep -F "package: name='dev.ron.locremote' versionCode='7' versionName='0.6'" apk-metadata.txt
+          grep -F "package: name='dev.ron.locremote' versionCode='8' versionName='0.7'" apk-metadata.txt
           sha256sum "$APK" > "$APK.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Fire-Remote-0.6
+          name: Local-Fire-Remote-0.7
           path: |
-            Local-Fire-Remote-0.6.apk
-            Local-Fire-Remote-0.6.apk.sha256
+            Local-Fire-Remote-0.7.apk
+            Local-Fire-Remote-0.7.apk.sha256
             apk-metadata.txt
           if-no-files-found: error
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.6 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.6 Local-Fire-Remote-0.6.apk Local-Fire-Remote-0.6.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.7 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.7 Local-Fire-Remote-0.7.apk Local-Fire-Remote-0.7.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.6 Local-Fire-Remote-0.6.apk Local-Fire-Remote-0.6.apk.sha256 --target "$GITHUB_SHA" --title "Local Fire Remote v0.6" --notes "Shared Hold/Release control for arrow and trackpad modes. Experimental select-key hold and drag; browser scrollbar compatibility requires hardware testing." --repo "$GITHUB_REPOSITORY"
+            gh release create v0.7 Local-Fire-Remote-0.7.apk Local-Fire-Remote-0.7.apk.sha256 --target "$GITHUB_SHA" --title "Local Fire Remote v0.7" --notes "Black and orange interface, beveled controls, circular directional wheel, animated pull-up gray trackpad, and mode-specific sensitivity. Physical-device UI testing pending." --repo "$GITHUB_REPOSITORY"
           fi
       - name: Verify published APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir release-check
-          gh release download v0.6 --pattern Local-Fire-Remote-0.6.apk --dir release-check --repo "$GITHUB_REPOSITORY"
-          cmp Local-Fire-Remote-0.6.apk release-check/Local-Fire-Remote-0.6.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release-check/Local-Fire-Remote-0.6.apk
+          gh release download v0.7 --pattern Local-Fire-Remote-0.7.apk --dir release-check --repo "$GITHUB_REPOSITORY"
+          cmp Local-Fire-Remote-0.7.apk release-check/Local-Fire-Remote-0.7.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release-check/Local-Fire-Remote-0.7.apk
