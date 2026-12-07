@@ -103,8 +103,8 @@ public class MainActivity extends Activity {
   });
   modeButton.setOnClickListener(v->setPadMode(!padMode));
   setPadMode(prefs.getBoolean("padMode",false),false);
-  LinearLayout nav=row(controls);add(nav,"Back",false,()->command(c->c.key("back")));Button home=add(nav,"Home",true,()->command(c->c.homePress(120)));
-  home.setTooltipText("Return to Fire TV home. Hold for Quick Settings.");
+  LinearLayout nav=row(controls);add(nav,"Back",false,()->command(c->c.key("back")));Button home=add(nav,"Home",true,()->goHome());
+  home.setTooltipText("Return to Fire TV launcher. Hold for Quick Settings.");
   home.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);if(holdTarget!=null){releaseHold();return true;}command(c->c.homePress(1500));return true;});
   Button menu=add(nav,"Menu",false,()->command(c->c.key("menu")));menu.setTooltipText("Context menu — opens the navigation bar in Silk.");
   LinearLayout media=row(controls);add(media,"Rewind",false,()->command(c->c.scan("backward")));add(media,"Play / Pause",true,()->command(FireClient::play));add(media,"Forward",false,()->command(c->c.scan("forward")));
@@ -116,10 +116,28 @@ public class MainActivity extends Activity {
   View line=new View(this);line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff482000,0xffff8200,0xffffb347,0xff482000}));
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(2));p.setMargins(0,dp(5),0,dp(5));root.addView(line,p);
  }
+ void goHome(){
+  if(client==null)return;
+  final int method=prefs.getInt("homeMethod:"+client.ip,0);
+  command(c->{if(method==1)c.key("home");else if(method==2)c.homePress(120);else if(method==3)c.launch("com.amazon.tv.leanbacklauncher");else c.homeLauncher();});
+ }
+ void homeOptions(){
+  if(!paired||client==null){devices();return;}
+  String key="homeMethod:"+client.ip;
+  String[] methods={"Direct Fire TV launcher (default)","Standard Home key","Home key down/up","Alternate launcher (if installed)"};
+  new AlertDialog.Builder(this).setTitle("Home button method").setSingleChoiceItems(methods,Math.max(0,Math.min(3,prefs.getInt(key,0))),(d,i)->{
+   prefs.edit().putInt(key,i).apply();d.dismiss();message("Home method: "+methods[i]+". Tap Home to test.");
+  }).setNegativeButton("Cancel",null).show();
+ }
+ void showDeviceInfo(){
+  if(client==null||busy||commandPending)return;
+  FireClient c=client;final String[] info={""};
+  job("Reading device information…",()->info[0]=c.deviceInfo(),()->{message("Device information received");new AlertDialog.Builder(this).setTitle("Fire TV device information").setMessage(info[0]).setPositiveButton("OK",null).show();});
+ }
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.9").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.9.1").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power","Home button method","Device information"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else if(i==3)confirmPower();else if(i==4)homeOptions();else showDeviceInfo();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){

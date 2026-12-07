@@ -113,6 +113,11 @@ final class FireClient {
  void keyAction(String key,String action)throws Exception{
   request("POST","/v1/FireTV?action="+key,body("keyActionType",action),false);
  }
+ void homeLauncher()throws Exception{launch("com.amazon.tv.launcher");}
+ String deviceInfo()throws Exception{
+  JSONObject info=new JSONObject(request("GET","/v1/FireTV/status",null,false));
+  return "Fire OS: "+info.optString("osVersion","unknown")+"\nPlatform: "+info.optString("platformType","unknown")+"\nRemote service: "+info.optString("turnstileVersion","unknown");
+ }
  void homePress(int holdMs)throws Exception{
   Exception failure=null;
   try{keyAction("home","keyDown");Thread.sleep(Math.max(100,Math.min(1500,holdMs)));}

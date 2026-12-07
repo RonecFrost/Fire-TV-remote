@@ -33,3 +33,6 @@ Live typing is opt-in and debounced. It reads the active field, checks the previ
 
 ## v0.9
 Home sends an explicit keyDown/keyUp pulse (120 ms); long-press Home requests a 1.5-second Home hold for the Fire TV quick-access panel. Both need physical TV verification. Menu retains its native context-sensitive command (in Silk this shows browser navigation). Apps shortcuts removed; Keyboard fills the bottom row. Existing active Hold must be released before non-movement commands. Saved-text vault unchanged. Debug signing can differ across CI runs; uninstalling removes saved entries.
+
+## v0.9.1
+Default Home now attempts to launch the stock Fire TV launcher via the paired REST app-launch endpoint, instead of repeating the already unsuccessful key events. The header menu offers per-device Home method selection (stock launcher, standard key, key-down/up, alternate launcher if installed) and device firmware information. No Apps shortcuts restored, no ADB required. A successful HTTP response does not guarantee the launcher appeared on this firmware; hardware testing is required. Existing saved text vault retained.
