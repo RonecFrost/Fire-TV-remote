@@ -113,6 +113,13 @@ final class FireClient {
  void keyAction(String key,String action)throws Exception{
   request("POST","/v1/FireTV?action="+key,body("keyActionType",action),false);
  }
+ void volumeKey(String action)throws Exception{
+  if(!action.equals("volume_down")&&!action.equals("volume_up")&&!action.equals("mute"))throw new IOException("Unknown volume action");
+  try{key(action);}catch(HttpError e){
+   if(e.code==400||e.code==404||e.code==405||e.code==501)throw new IOException("Wi-Fi volume command unsupported (HTTP "+e.code+"). Check Equipment Control or audio output.");
+   throw e;
+  }
+ }
  void homeLauncher()throws Exception{launch("com.amazon.tv.launcher");}
  String deviceInfo()throws Exception{
   JSONObject info=new JSONObject(request("GET","/v1/FireTV/status",null,false));

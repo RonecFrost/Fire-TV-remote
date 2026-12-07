@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
   float density=getResources().getDisplayMetrics().density;
   int screenH=Math.round(getResources().getDisplayMetrics().heightPixels/density);
   int screenW=Math.round(getResources().getDisplayMetrics().widthPixels/density);
-  movementHeight=dp(Math.max(290,Math.min(470,screenH-342)));
+  movementHeight=dp(Math.max(290,Math.min(470,screenH-396)));
   padHeight=dp(Math.max(105,Math.min(205,(int)(movementHeight/density*.40f))));
   movementArea=new FrameLayout(this);movementArea.setClipChildren(true);
   controls.addView(movementArea,new LinearLayout.LayoutParams(-1,movementHeight));
@@ -108,6 +108,13 @@ public class MainActivity extends Activity {
   home.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);if(holdTarget!=null){releaseHold();return true;}command(c->c.homePress(1500));return true;});
   Button menu=add(nav,"Menu",false,()->command(c->c.key("menu")));menu.setTooltipText("Context menu — opens the navigation bar in Silk.");
   LinearLayout media=row(controls);add(media,"Rewind",false,()->command(c->c.scan("backward")));add(media,"Play / Pause",true,()->command(FireClient::play));add(media,"Forward",false,()->command(c->c.scan("forward")));
+  LinearLayout volume=row(controls);
+  Button quieter=add(volume,"Vol −",false,()->sendVolume("volume_down"));
+  Button mute=add(volume,"Mute",false,()->sendVolume("mute"));
+  Button louder=add(volume,"Vol +",false,()->sendVolume("volume_up"));
+  quieter.setContentDescription("Decrease volume, experimental Wi-Fi command");
+  mute.setContentDescription("Toggle mute, experimental Wi-Fi command");
+  louder.setContentDescription("Increase volume, experimental Wi-Fi command");
   LinearLayout extra=row(controls);add(extra,"Keyboard",false,()->keyboard());
   line(root);
   String last=prefs.getString("last","");enableControls(false);if(!last.isEmpty())select(last);
@@ -115,6 +122,23 @@ public class MainActivity extends Activity {
  void line(LinearLayout root){
   View line=new View(this);line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff482000,0xffff8200,0xffffb347,0xff482000}));
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(2));p.setMargins(0,dp(5),0,dp(5));root.addView(line,p);
+ }
+ void sendVolume(String action){
+  FireClient target=client;if(target==null||!paired||busy||commandPending||holdTarget!=null)return;
+  commandPending=true;
+  message("Sending volume command…");
+  io.execute(()->{
+   String response;
+   try{target.volumeKey(action);response="Volume request accepted — check actual sound level";}
+   catch(Exception ex){response="Volume: "+failure(ex);}
+   final String feedback=response;
+   runOnUiThread(()->{commandPending=false;if(client==target&&!isDestroyed())message(feedback);});
+  });
+ }
+ void volumeHelp(){
+  new AlertDialog.Builder(this).setTitle("Volume control")
+   .setMessage("Vol −, Mute and Vol + send experimental Wi-Fi volume commands. A successful request does not prove the audio changed. Fire TV Stick HDMI audio may be fixed. TV volume normally needs compatible HDMI-CEC or infrared equipment control. Bluetooth audio can have separate volume adjustment on supported devices. No software gain or volume slider is emulated.")
+   .setPositiveButton("OK",null).show();
  }
  void goHome(){
   if(client==null)return;
@@ -137,7 +161,7 @@ public class MainActivity extends Activity {
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.9.1").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power","Home button method","Device information"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else if(i==3)confirmPower();else if(i==4)homeOptions();else showDeviceInfo();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.10").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power","Home button method","Device information","Volume control help"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else if(i==3)confirmPower();else if(i==4)homeOptions();else if(i==5)showDeviceInfo();else volumeHelp();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){

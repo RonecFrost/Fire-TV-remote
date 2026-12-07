@@ -36,3 +36,6 @@ Home sends an explicit keyDown/keyUp pulse (120 ms); long-press Home requests a 
 
 ## v0.9.1
 Default Home now attempts to launch the stock Fire TV launcher via the paired REST app-launch endpoint, instead of repeating the already unsuccessful key events. The header menu offers per-device Home method selection (stock launcher, standard key, key-down/up, alternate launcher if installed) and device firmware information. No Apps shortcuts restored, no ADB required. A successful HTTP response does not guarantee the launcher appeared on this firmware; hardware testing is required. Existing saved text vault retained.
+
+## v0.10
+Adds experimental single-tap Vol −, Mute, Vol + using community-reported Wi-Fi action names volume_down, mute, volume_up. No fabricated absolute volume slider. HTTP success does not prove an audible change. Fire TV Stick HDMI stream may be fixed; external TV gain normally needs CEC/IR. Volume help in header menu. Existing Home method, saved text and navigation preserved. No ADB or additional permissions introduced. Actual TV volume behavior is unverified.

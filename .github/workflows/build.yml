@@ -32,38 +32,38 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.9.1.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.10.apk
       - name: Verify APK before publishing
         shell: bash
         run: |
-          APK=Local-Fire-Remote-0.9.1.apk
+          APK=Local-Fire-Remote-0.10.apk
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee apk-metadata.txt
-          grep -F "package: name='dev.ron.locremote' versionCode='13' versionName='0.9.1'" apk-metadata.txt
+          grep -F "package: name='dev.ron.locremote' versionCode='14' versionName='0.10'" apk-metadata.txt
           sha256sum "$APK" > "$APK.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Fire-Remote-0.9.1
+          name: Local-Fire-Remote-0.10
           path: |
-            Local-Fire-Remote-0.9.1.apk
-            Local-Fire-Remote-0.9.1.apk.sha256
+            Local-Fire-Remote-0.10.apk
+            Local-Fire-Remote-0.10.apk.sha256
             apk-metadata.txt
           if-no-files-found: error
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.9.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.9.1 Local-Fire-Remote-0.9.1.apk Local-Fire-Remote-0.9.1.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.10 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.10 Local-Fire-Remote-0.10.apk Local-Fire-Remote-0.10.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.9.1 Local-Fire-Remote-0.9.1.apk Local-Fire-Remote-0.9.1.apk.sha256 --target "$GITHUB_SHA" --title "Local Fire Remote v0.9.1" --notes "Direct Fire TV launcher Home action, per-device Home method options, and firmware information. Physical-device retest required." --repo "$GITHUB_REPOSITORY"
+            gh release create v0.10 Local-Fire-Remote-0.10.apk Local-Fire-Remote-0.10.apk.sha256 --target "$GITHUB_SHA" --title "Local Fire Remote v0.10" --notes "Experimental Wi-Fi volume down, mute and volume up controls, plus honest command feedback. Internal HDMI software gain is not implemented. Physical-device retest required." --repo "$GITHUB_REPOSITORY"
           fi
       - name: Verify published APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir release-check
-          gh release download v0.9.1 --pattern Local-Fire-Remote-0.9.1.apk --dir release-check --repo "$GITHUB_REPOSITORY"
-          cmp Local-Fire-Remote-0.9.1.apk release-check/Local-Fire-Remote-0.9.1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release-check/Local-Fire-Remote-0.9.1.apk
+          gh release download v0.10 --pattern Local-Fire-Remote-0.10.apk --dir release-check --repo "$GITHUB_REPOSITORY"
+          cmp Local-Fire-Remote-0.10.apk release-check/Local-Fire-Remote-0.10.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release-check/Local-Fire-Remote-0.10.apk
