@@ -113,6 +113,16 @@ final class FireClient {
  void keyAction(String key,String action)throws Exception{
   request("POST","/v1/FireTV?action="+key,body("keyActionType",action),false);
  }
+ void homePress(int holdMs)throws Exception{
+  Exception failure=null;
+  try{keyAction("home","keyDown");Thread.sleep(Math.max(100,Math.min(1500,holdMs)));}
+  catch(Exception ex){failure=ex;}
+  finally{
+   try{keyAction("home","keyUp");}
+   catch(Exception ex){if(failure==null)failure=ex;else failure.addSuppressed(ex);}
+  }
+  if(failure!=null)throw failure;
+ }
  void direction(String key,int holdMs)throws Exception{
   if(!key.matches("dpad_(up|down|left|right)"))throw new IOException("Invalid direction");
   if(holdMs==0){key(key);return;}

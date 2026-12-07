@@ -103,9 +103,12 @@ public class MainActivity extends Activity {
   });
   modeButton.setOnClickListener(v->setPadMode(!padMode));
   setPadMode(prefs.getBoolean("padMode",false),false);
-  LinearLayout nav=row(controls);add(nav,"Back",false,()->command(c->c.key("back")));add(nav,"Home",true,()->command(c->c.key("home")));add(nav,"Menu",false,()->command(c->c.key("menu")));
+  LinearLayout nav=row(controls);add(nav,"Back",false,()->command(c->c.key("back")));Button home=add(nav,"Home",true,()->command(c->c.homePress(120)));
+  home.setTooltipText("Return to Fire TV home. Hold for Quick Settings.");
+  home.setOnLongClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);if(holdTarget!=null){releaseHold();return true;}command(c->c.homePress(1500));return true;});
+  Button menu=add(nav,"Menu",false,()->command(c->c.key("menu")));menu.setTooltipText("Context menu — opens the navigation bar in Silk.");
   LinearLayout media=row(controls);add(media,"Rewind",false,()->command(c->c.scan("backward")));add(media,"Play / Pause",true,()->command(FireClient::play));add(media,"Forward",false,()->command(c->c.scan("forward")));
-  LinearLayout extra=row(controls);add(extra,"Keyboard",false,()->keyboard());add(extra,"Apps",false,()->apps());
+  LinearLayout extra=row(controls);add(extra,"Keyboard",false,()->keyboard());
   line(root);
   String last=prefs.getString("last","");enableControls(false);if(!last.isEmpty())select(last);
  }
@@ -116,7 +119,7 @@ public class MainActivity extends Activity {
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.8").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.9").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){
@@ -143,7 +146,7 @@ public class MainActivity extends Activity {
  }
  LinearLayout row(LinearLayout p){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);p.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
  LinearLayout.LayoutParams weight(int h){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(h),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));return p;}
- void add(LinearLayout r,String s,boolean p,Runnable task){Button b=button(s,true);r.addView(b,weight(52));b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);if(holdTarget!=null){releaseHold();return;}task.run();});}
+ Button add(LinearLayout r,String s,boolean p,Runnable task){Button b=button(s,true);r.addView(b,weight(52));b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);if(holdTarget!=null){releaseHold();return;}task.run();});return b;}
  void enableControls(boolean on){paired=on;controls.setAlpha(on?1f:.55f);enable(controls,on);}
  void enable(View v,boolean on){v.setEnabled(on);if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)enable(g.getChildAt(i),on);}}
  void message(String s){status.setText(s);status.setTextColor(s.startsWith("Connected")||s.startsWith("PIN accepted")?0xff88ce88:s.contains("failed")||s.contains("not confirmed")?0xffffa34c:0xffbdbdbd);}
@@ -531,7 +534,6 @@ public class MainActivity extends Activity {
    },result);
   }
  }
- void apps(){String[] names={"Netflix","YouTube","Prime Video","Disney+"};String[] packages={"com.netflix.ninja","com.amazon.firetv.youtube","com.amazon.cloud9","com.disney.disneyplus"};new AlertDialog.Builder(this).setTitle("Launch installed app").setItems(names,(d,i)->command(c->c.launch(packages[i]))).show();}
  final class Wheel extends View {
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   final Path segment=new Path();
