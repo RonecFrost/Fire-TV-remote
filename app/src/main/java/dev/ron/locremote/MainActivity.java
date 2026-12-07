@@ -18,7 +18,9 @@ public class MainActivity extends Activity {
  boolean busy,paired,commandPending;
  LinearLayout arrowsPanel,padPanel;
  TextView padSurface;
- Button modeButton;
+ Button modeButton,holdButton;
+ FireClient holdTarget;
+ boolean holdStarting,holdReleasing,holdUncertain;
  boolean padMode,padTouch,padMoved;
  int padPointer=-1,padSensitivity=75,padGesture=0;
  long padStartTime;
@@ -35,12 +37,15 @@ public class MainActivity extends Activity {
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("devices",MODE_PRIVATE);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(14),dp(16),dp(16));root.setBackgroundColor(bg);scroll.addView(root);setContentView(scroll);
- TextView title=label("Local Fire Remote v0.5",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
+ TextView title=label("Local Fire Remote v0.6",26);root.addView(title);device=label("No device selected",16);root.addView(device);status=label("Choose your Fire TV",13);root.addView(status);
  LinearLayout devices=row(root);connect=button("Devices",true);devices.addView(connect,weight(54));connect.setOnClickListener(v->devices());
  controls=new LinearLayout(this);controls.setOrientation(1);root.addView(controls);
  LinearLayout wakeRow=row(controls);add(wakeRow,"Wake",false,()->wake());add(wakeRow,"Power",false,()->confirmPower());
  LinearLayout modeRow=row(controls);
  modeButton=button("Switch to trackpad",true);modeRow.addView(modeButton,weight(48));
+ holdButton=button("Hold",false);modeRow.addView(holdButton,weight(48));
+ holdButton.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);if(holdTarget==null)startHold();else releaseHold();});
+ TextView holdHint=label("Hold to grab a scrollbar. Move, then tap Release.",12);controls.addView(holdHint);
  arrowsPanel=new LinearLayout(this);arrowsPanel.setOrientation(1);controls.addView(arrowsPanel);
  int oldMode=Math.max(0,Math.min(3,prefs.getInt("stepMode",1)));
  int[] migrated={0,11,49,131};
@@ -64,7 +69,7 @@ public class MainActivity extends Activity {
  });
  String[][] keys={{"","▲",""},{"◀","OK","▶"},{"","▼",""}};
  String[][] actions={{"","dpad_up",""},{"dpad_left","select","dpad_right"},{"","dpad_down",""}};
- for(int i=0;i<3;i++){LinearLayout r=row(arrowsPanel);for(int j=0;j<3;j++){String a=actions[i][j];if(a.isEmpty())r.addView(new View(this),weight(74));else{Button b=button(keys[i][j],a.equals("select"));b.setTextSize(26);b.setContentDescription(a);r.addView(b,weight(74));if(a.equals("select"))b.setOnClickListener(v->command(c->c.key(a)));else repeat(b,a);}}}
+ for(int i=0;i<3;i++){LinearLayout r=row(arrowsPanel);for(int j=0;j<3;j++){String a=actions[i][j];if(a.isEmpty())r.addView(new View(this),weight(74));else{Button b=button(keys[i][j],a.equals("select"));b.setTextSize(26);b.setContentDescription(a);r.addView(b,weight(74));if(a.equals("select"))b.setOnClickListener(v->{if(holdTarget==null)command(c->c.key(a));else releaseHold();});else repeat(b,a);}}}
  createTrackpad();
  modeButton.setOnClickListener(v->setPadMode(!padMode));
  setPadMode(prefs.getBoolean("padMode",false));
@@ -78,7 +83,7 @@ public class MainActivity extends Activity {
  Button button(String s,boolean primary){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(light);b.setPadding(dp(4),0,dp(4),0);GradientDrawable d=new GradientDrawable();d.setColor(primary?accent:panel);d.setCornerRadius(dp(16));b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),d,null));b.setMinHeight(0);b.setMinimumHeight(0);return b;}
  LinearLayout row(LinearLayout p){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);p.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
  LinearLayout.LayoutParams weight(int h){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(h),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));return p;}
- void add(LinearLayout r,String s,boolean p,Runnable task){Button b=button(s,p);r.addView(b,weight(58));b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);task.run();});}
+ void add(LinearLayout r,String s,boolean p,Runnable task){Button b=button(s,p);r.addView(b,weight(58));b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);if(holdTarget!=null){releaseHold();return;}task.run();});}
  void enableControls(boolean on){paired=on;controls.setAlpha(on?1f:.55f);enable(controls,on);}
  void enable(View v,boolean on){v.setEnabled(on);if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)enable(g.getChildAt(i),on);}}
  void message(String s){status.setText(s);}
@@ -90,11 +95,11 @@ public class MainActivity extends Activity {
  void pinDialog(FireClient c){EditText input=new EditText(this);input.setInputType(InputType.TYPE_CLASS_NUMBER);input.setHint("4-digit PIN");input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
  AlertDialog d=new AlertDialog.Builder(this).setTitle("Enter the PIN on your TV").setMessage("Pair only with your own TV on trusted Wi-Fi.").setView(input).setNegativeButton("Cancel",(a,b)->{pending=null;message("Pairing cancelled");}).setPositiveButton("Pair",null).create();
  d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{String pin=input.getText().toString();if(!pin.matches("[0-9]{4}")){input.setError("Enter four digits");return;}d.dismiss();job("Verifying PIN…",()->c.verify(pin),()->{client=c;pending=null;Set<String> all=new HashSet<>(prefs.getStringSet("ips",Collections.emptySet()));all.add(c.ip);prefs.edit().putStringSet("ips",all).putString("last",c.ip).putString("token:"+c.ip,c.token).putString("cert:"+c.ip,c.fingerprint).apply();device.setText(c.ip);enableControls(true);message("PIN accepted — try the directional buttons");});}));d.show();}
- void devices(){if(busy)return;List<String> saved=new ArrayList<>(prefs.getStringSet("ips",Collections.emptySet()));Collections.sort(saved);List<String> opts=new ArrayList<>();opts.add("Discover on Wi-Fi");opts.add("Enter TV IP address");if(pending!=null)opts.add("Retry pairing PIN");if(client!=null)opts.add("Re-pair current TV");int offset=opts.size();for(String ip:saved)opts.add("Saved: "+ip);new AlertDialog.Builder(this).setTitle("Fire TV devices").setItems(opts.toArray(new String[0]),(d,i)->{if(i>=offset){select(saved.get(i-offset));return;}String s=opts.get(i);if(i==0)discover();else if(i==1)manual();else if(s.startsWith("Retry"))pinDialog(pending);else pair(client.ip);}).show();}
+ void devices(){if(busy)return;if(holdTarget!=null){releaseHold();return;}List<String> saved=new ArrayList<>(prefs.getStringSet("ips",Collections.emptySet()));Collections.sort(saved);List<String> opts=new ArrayList<>();opts.add("Discover on Wi-Fi");opts.add("Enter TV IP address");if(pending!=null)opts.add("Retry pairing PIN");if(client!=null)opts.add("Re-pair current TV");int offset=opts.size();for(String ip:saved)opts.add("Saved: "+ip);new AlertDialog.Builder(this).setTitle("Fire TV devices").setItems(opts.toArray(new String[0]),(d,i)->{if(i>=offset){select(saved.get(i-offset));return;}String s=opts.get(i);if(i==0)discover();else if(i==1)manual();else if(s.startsWith("Retry"))pinDialog(pending);else pair(client.ip);}).show();}
  void manual(){EditText input=new EditText(this);input.setSingleLine();input.setInputType(InputType.TYPE_CLASS_PHONE);input.setHint("192.168.1.100");new AlertDialog.Builder(this).setTitle("Fire TV IP address").setMessage("Settings → My Fire TV → About → Network").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Connect",(d,w)->select(input.getText().toString().trim())).show();}
  void discover(){List<String> found=new ArrayList<>();job("Looking for Fire TVs…",()->{WifiManager wifi=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);WifiManager.MulticastLock lock=wifi==null?null:wifi.createMulticastLock("fire-discovery");try{if(lock!=null)lock.acquire();found.addAll(Discovery.scan());}finally{if(lock!=null&&lock.isHeld())lock.release();}},()->{if(found.isEmpty()){message("No TVs discovered — try manual IP");manual();return;}new AlertDialog.Builder(this).setTitle("Select a Fire TV").setItems(found.toArray(new String[0]),(d,i)->select(found.get(i))).setNeutralButton("Manual IP",(d,w)->manual()).setNegativeButton("Cancel",null).show();});}
  interface Command{void send(FireClient c)throws Exception;}
- void command(Command cmd){FireClient c=client;if(c==null||!paired||busy||commandPending)return;commandPending=true;io.execute(()->{try{cmd.send(c);runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Connected");});}catch(Exception e){runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Command failed — "+failure(e));});}});}
+ void command(Command cmd){FireClient c=client;if(c==null||!paired||busy||commandPending||holdStarting||holdReleasing||holdUncertain)return;commandPending=true;io.execute(()->{try{cmd.send(c);runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Connected");});}catch(Exception e){runOnUiThread(()->{commandPending=false;if(client==c&&!isDestroyed())message("Command failed — "+failure(e));});}});}
  void sendDirection(String key){
   final int ms=stepMillis(stepProgress);
   command(c->c.direction(key,ms));
@@ -141,7 +146,61 @@ public class MainActivity extends Activity {
   LinearLayout.LayoutParams surfaceParams=new LinearLayout.LayoutParams(-1,dp(230));surfaceParams.setMargins(dp(4),dp(4),dp(4),dp(4));padPanel.addView(padSurface,surfaceParams);
   padSurface.setOnClickListener(v->padClick());
   padSurface.setOnTouchListener((v,event)->handlePad(event));
-  LinearLayout clicks=row(padPanel);add(clicks,"Click / OK",true,()->padClick());
+  LinearLayout clicks=row(padPanel);add(clicks,"Click / OK",true,()->{if(holdTarget!=null)releaseHold();else padClick();});
+  refreshHold();
+ }
+ void refreshHold(){
+  if(holdButton==null)return;
+  String title=holdReleasing?"Releasing…":holdStarting?"Cancel hold":holdUncertain?"Retry release":holdTarget!=null?"Release":"Hold";
+  holdButton.setText(title);
+  GradientDrawable d=new GradientDrawable();
+  d.setColor(holdTarget!=null?0xff98621f:panel);d.setCornerRadius(dp(16));
+  holdButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),d,null));
+  if(padSurface!=null)padSurface.setText(holdTarget!=null?"TRACKPAD\n\nHold active — drag to move\nTap Release when finished":"TRACKPAD\n\nDrag to move\nTap to select");
+ }
+ void startHold(){
+  if(!paired||busy||client==null||holdTarget!=null||isDestroyed())return;
+  stopPad();padGesture++;
+  final FireClient target=client;
+  holdTarget=target;holdStarting=true;holdUncertain=false;refreshHold();
+  message("Pressing select…");
+  io.execute(()->{
+   try{
+    target.keyAction("select","keyDown");
+    runOnUiThread(()->{
+     if(holdTarget!=target)return;
+     holdStarting=false;refreshHold();
+     if(!holdReleasing&&!isDestroyed())message("Select held — move, then tap Release");
+    });
+   }catch(Exception error){
+    runOnUiThread(()->{
+     if(holdTarget!=target)return;
+     holdStarting=false;holdUncertain=true;
+     if(!holdReleasing&&!isDestroyed()){message("Hold failed — "+failure(error));releaseHold();}
+    });
+   }
+  });
+ }
+ void releaseHold(){
+  final FireClient target=holdTarget;
+  if(target==null||holdReleasing)return;
+  stopPad();padGesture++;holdReleasing=true;refreshHold();
+  // Queue behind any in-flight direction or key-down. Never discard key-up merely because a command is busy.
+  io.execute(()->{
+   Exception error=null;
+   for(int attempt=0;attempt<2;attempt++){
+    try{target.keyAction("select","keyUp");error=null;break;}
+    catch(Exception ex){error=ex;}
+   }
+   final Exception result=error;
+   runOnUiThread(()->{
+    if(holdTarget!=target)return;
+    holdStarting=false;holdReleasing=false;
+    if(result==null){holdTarget=null;holdUncertain=false;if(!isDestroyed())message("Select released");}
+    else{holdUncertain=true;if(!isDestroyed())message("Release not confirmed — tap Retry release");}
+    refreshHold();
+   });
+  });
  }
  void paintPad(boolean active){
   if(padSurface==null)return;
@@ -160,11 +219,11 @@ public class MainActivity extends Activity {
   if(padSurface!=null){padSurface.getParent().requestDisallowInterceptTouchEvent(false);paintPad(false);}
  }
  void padClick(){
-  if(!padMode||!paired||busy||client==null)return;
+  if(!padMode||!paired||busy||client==null||holdTarget!=null)return;
   final FireClient expected=client;final int gesture=padGesture;
   final long expires=SystemClock.uptimeMillis()+1000;
   Runnable click=new Runnable(){public void run(){
-   if(!padMode||!paired||busy||client!=expected||gesture!=padGesture||!hasWindowFocus()||isDestroyed())return;
+   if(!padMode||!paired||busy||client!=expected||gesture!=padGesture||!hasWindowFocus()||isDestroyed()||holdTarget!=null)return;
    if(commandPending){if(SystemClock.uptimeMillis()<expires)handler.postDelayed(this,35);return;}
    command(c->c.key("select"));
   }};
@@ -208,7 +267,7 @@ public class MainActivity extends Activity {
  }
  float clampPad(float value){return Math.max(-90f,Math.min(90f,value));}
  void pumpPad(){
-  if(!padTouch||!padMode||!paired||busy||commandPending||client==null)return;
+  if(!padTouch||!padMode||!paired||busy||commandPending||client==null||holdStarting||holdReleasing||holdUncertain)return;
   // Coalesce drag deltas into bounded directional pulses, alternating axes when possible.
   boolean horizontal=Math.abs(padX)>=Math.abs(padY);
   float value=horizontal?padX:padY;
@@ -219,11 +278,11 @@ public class MainActivity extends Activity {
   if(horizontal)padX-=Math.copySign(amount,value);else padY-=Math.copySign(amount,value);
   command(c->c.direction(key,ms));
  }
- @Override protected void onPause(){stopPad();padGesture++;super.onPause();}
- @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){stopPad();padGesture++;}}
+ @Override protected void onPause(){stopPad();padGesture++;releaseHold();super.onPause();}
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){stopPad();padGesture++;releaseHold();}}
  void wake(){command(c->{c.wake();Thread.sleep(500);c.status();});}
  void confirmPower(){new AlertDialog.Builder(this).setTitle("Toggle TV power?").setMessage("Works only on supported devices or HDMI-CEC setups.").setNegativeButton("Cancel",null).setPositiveButton("Toggle",(d,w)->command(c->c.key("power"))).show();}
  void keyboard(){EditText input=new EditText(this);input.setHint("Type here");new AlertDialog.Builder(this).setTitle("Send text to Fire TV").setMessage("Open a text field on your TV first.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Send",(d,w)->command(c->c.text(input.getText().toString()))).show();}
  void apps(){String[] names={"Netflix","YouTube","Prime Video","Disney+"};String[] packages={"com.netflix.ninja","com.amazon.firetv.youtube","com.amazon.cloud9","com.disney.disneyplus"};new AlertDialog.Builder(this).setTitle("Launch installed app").setItems(names,(d,i)->command(c->c.launch(packages[i]))).show();}
- @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){stopPad();padGesture++;releaseHold();handler.removeCallbacksAndMessages(null);io.shutdown();super.onDestroy();}
 }

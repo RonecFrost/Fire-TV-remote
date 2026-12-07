@@ -15,3 +15,6 @@ Rebuild of v0.4; no movement or pairing changes. CI checks ZIP integrity, packag
 
 ## v0.5
 Adds a switchable Wi-Fi trackpad mode with drag-to-move, tap-to-select, a dedicated click button and separate saved 25–200% sensitivity (default 75%). The trackpad converts finger movement into bounded directional key pulses; it is not a native Bluetooth mouse. Unsent motion is discarded on release, focus loss or mode switch to reduce cursor drift. Multi-finger gestures are not supported yet. Existing arrows and slider remain available. APK signature and release integrity checks remain enabled.
+
+## v0.6
+Shared Hold/Release button in both arrow and trackpad modes. Hold sends select keyDown, Release sends select keyUp; use arrows or trackpad while held. Mode changes preserve the hold. OK releases an active hold, other non-movement buttons release before their normal action can be used, and leaving the app or losing focus attempts release. Failed release can be retried. Actual scrollbar dragging depends on whether the TV browser maps held Select to a mouse-button hold. No native mouse-wheel support yet.
