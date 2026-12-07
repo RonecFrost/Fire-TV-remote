@@ -39,3 +39,6 @@ Default Home now attempts to launch the stock Fire TV launcher via the paired RE
 
 ## v0.10
 Adds experimental single-tap Vol −, Mute, Vol + using community-reported Wi-Fi action names volume_down, mute, volume_up. No fabricated absolute volume slider. HTTP success does not prove an audible change. Fire TV Stick HDMI stream may be fixed; external TV gain normally needs CEC/IR. Volume help in header menu. Existing Home method, saved text and navigation preserved. No ADB or additional permissions introduced. Actual TV volume behavior is unverified.
+
+## v0.10.1
+Uses the selected orange D-pad artwork (resized from the provided image to 192×192 WebP) as the launcher icon and in-app header mark. No change to remote commands, pairing or encrypted saved text. Launcher shape may vary by device. Debug signing is unchanged.

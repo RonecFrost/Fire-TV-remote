@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
   root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff191919,0xff101010,0xff080808}));
   scroll.addView(root);setContentView(scroll);
   LinearLayout header=row(root);
-  TextView brand=label("▣",32);brand.setTextColor(accent);brand.setGravity(Gravity.CENTER);header.addView(brand,new LinearLayout.LayoutParams(dp(42),dp(54)));
+  ImageView brand=new ImageView(this);brand.setImageResource(R.drawable.remote_icon);brand.setScaleType(ImageView.ScaleType.FIT_CENTER);brand.setPadding(dp(2),dp(2),dp(6),dp(2));brand.setContentDescription("Local Fire Remote icon");header.addView(brand,new LinearLayout.LayoutParams(dp(48),dp(54)));
   LinearLayout titles=new LinearLayout(this);titles.setOrientation(1);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
   TextView title=label("Local Fire Remote",23);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);titles.addView(title);
   device=label("No device selected",13);device.setTextColor(0xffbdbdbd);titles.addView(device);
@@ -161,7 +161,7 @@ public class MainActivity extends Activity {
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.10").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power","Home button method","Device information","Volume control help"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else if(i==3)confirmPower();else if(i==4)homeOptions();else if(i==5)showDeviceInfo();else volumeHelp();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.10.1").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power","Home button method","Device information","Volume control help"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else if(i==3)confirmPower();else if(i==4)homeOptions();else if(i==5)showDeviceInfo();else volumeHelp();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){
