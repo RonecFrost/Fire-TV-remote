@@ -128,7 +128,32 @@ final class FireClient {
  }
  void play()throws Exception{request("POST","/v1/media?action=play",null,false);}
  void scan(String d)throws Exception{request("POST","/v1/media?action=scan",new JSONObject().put("direction",d).put("durationInSeconds","10").put("speed","1"),false);}
- void text(String t)throws Exception{try{request("POST","/v1/FireTV/keyboard",body("text",t),false);}catch(HttpError e){if(e.code!=400&&e.code!=404&&e.code!=405&&e.code!=501)throw e;legacyText(t);}}
+ static final class KeyboardState {
+  final String state,mode;
+  KeyboardState(String state,String mode){this.state=state;this.mode=mode;}
+  boolean active(){return "visible".equalsIgnoreCase(state)||"text".equalsIgnoreCase(state);}
+  String summary(){return "State: "+state+" / Mode: "+mode;}
+ }
+ KeyboardState keyboardState()throws Exception{
+  String raw=request("GET","/v1/FireTV/keyboard",null,false);
+  JSONObject data;
+  try{data=new JSONObject(raw);}catch(org.json.JSONException bad){throw new IOException("TV returned an unrecognized keyboard-state response");}
+  // Deliberately ignore the returned field text; never display or log it.
+  String state=data.optString("state","unknown");
+  String mode=data.isNull("mode")?"none":data.optString("mode","unknown");
+  if(!state.matches("[a-zA-Z0-9_-]{1,40}"))state="unknown";
+  if(!mode.matches("[a-zA-Z0-9_-]{1,40}"))mode="unknown";
+  return new KeyboardState(state,mode);
+ }
+ String checkedText(String t)throws Exception{
+  boolean checked=true;
+  try{
+   KeyboardState state=keyboardState();
+   if(!state.active())return "TV keyboard not exposed to remote input. "+state.summary()+". Try Legacy or test Fire TV home search.";
+  }catch(HttpError e){if(e.code!=400&&e.code!=404&&e.code!=405&&e.code!=501)throw e;checked=false;}
+  try{request("POST","/v1/FireTV/keyboard",body("text",t),false);return "Modern text accepted"+(checked?"":" (keyboard state unavailable)")+". Check the TV for visible text.";}
+  catch(HttpError e){if(e.code!=400&&e.code!=404&&e.code!=405&&e.code!=501)throw e;legacyText(t);return "Legacy text accepted. Check the TV for visible text.";}
+ }
  void legacyText(String t)throws Exception{request("POST","/v1/FireTV/text",body("text",t),false);}
  void launch(String p)throws Exception{if(!p.matches("[a-zA-Z0-9_.]+"))throw new IOException("Invalid package");request("POST","/v1/FireTV/app/"+p,null,false);}
 }

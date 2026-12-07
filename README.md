@@ -24,3 +24,6 @@ Native black/orange restyle. Custom circular wheel remains usable in both modes;
 
 ## v0.7.1
 Recover from a connection refusal or a TCP connection timeout before sending a command by activating the remote service through DIAL and waiting for port 8080. Recovery is bounded and rate-limited; response timeouts are not automatically replayed. Pairing remains intact. Manual Reconnect in header menu, tappable compact diagnostics, explicit Legacy keyboard option. Browser text-entry support and recovery still require physical-device testing.
+
+## v0.7.2
+Keyboard dialog stays open after sending or failure, preserving draft text in memory only. Check field queries native keyboard state and mode without exposing receiver text. Send requires visible/text state when the endpoint is supported; explicit Legacy remains available for older firmware/custom keyboards. HTTP success is not a guarantee of visible input. Compare a native Fire TV home search field with the browser field. Bluetooth HID is not implemented.

@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.7.1").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.7.2").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){
@@ -347,7 +347,42 @@ public class MainActivity extends Activity {
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();}}
  void wake(){command(c->{c.activateRemote();c.status();});}
  void confirmPower(){new AlertDialog.Builder(this).setTitle("Toggle TV power?").setMessage("Works only on supported devices or HDMI-CEC setups.").setNegativeButton("Cancel",null).setPositiveButton("Toggle",(d,w)->command(c->c.key("power"))).show();}
- void keyboard(){EditText input=new EditText(this);input.setHint("Type here");new AlertDialog.Builder(this).setTitle("Send text to Fire TV").setMessage("Open a TV text field first. Use Legacy if Send succeeds but no text appears. Some browser keyboards do not accept remote text.").setView(input).setNegativeButton("Cancel",null).setNeutralButton("Legacy",(d,w)->{String t=input.getText().toString();command(c->c.legacyText(t));}).setPositiveButton("Send",(d,w)->{String t=input.getText().toString();command(c->c.text(t));}).show();}
+ void keyboard(){
+  if(!paired||client==null||busy||commandPending)return;
+  final FireClient target=client;
+  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(18),dp(6),dp(18),dp(12));
+  TextView result=label("Open the TV text field, then Check field. Send uses the modern keyboard protocol; Legacy is an explicit alternative.",13);
+  content.addView(result);
+  EditText input=new EditText(this);input.setHint("Type here");input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setMinLines(2);content.addView(input);
+  LinearLayout actions=row(content);
+  Button check=button("Check field",false),legacy=button("Legacy",false),send=button("Send",true);
+  actions.addView(check,weight(48));actions.addView(legacy,weight(48));actions.addView(send,weight(48));
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Fire TV keyboard").setView(content).setNegativeButton("Close",null).create();
+  java.util.function.IntConsumer run=kind->{
+   if(!dialog.isShowing()||busy||commandPending||client!=target||!paired)return;
+   final String text=input.getText().toString();
+   if(kind!=0&&text.isEmpty()){result.setText("Enter some text first.");return;}
+   busy=true;connect.setEnabled(false);check.setEnabled(false);legacy.setEnabled(false);send.setEnabled(false);
+   result.setText(kind==0?"Checking TV keyboard…":"Sending text…");
+   io.execute(()->{
+    String feedback;
+    try{
+     if(kind==0){FireClient.KeyboardState state=target.keyboardState();feedback=state.summary()+(state.active()?" — ready for modern text input.":" — not recognized as active. Try the Fire TV home search field.");}
+     else if(kind==1){target.legacyText(text);feedback="Legacy request accepted. Check whether the text appeared on the TV.";}
+     else feedback=target.checkedText(text);
+    }catch(Exception ex){feedback="Keyboard request failed — "+failure(ex);}
+    final String output=feedback;
+    runOnUiThread(()->{
+     if(isDestroyed())return;
+     busy=false;connect.setEnabled(true);check.setEnabled(true);legacy.setEnabled(true);send.setEnabled(true);
+     if(dialog.isShowing())result.setText(output);
+     message(output);
+    });
+   });
+  };
+  check.setOnClickListener(v->run.accept(0));legacy.setOnClickListener(v->run.accept(1));send.setOnClickListener(v->run.accept(2));
+  dialog.show();
+ }
  void apps(){String[] names={"Netflix","YouTube","Prime Video","Disney+"};String[] packages={"com.netflix.ninja","com.amazon.firetv.youtube","com.amazon.cloud9","com.disney.disneyplus"};new AlertDialog.Builder(this).setTitle("Launch installed app").setItems(names,(d,i)->command(c->c.launch(packages[i]))).show();}
  final class Wheel extends View {
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
