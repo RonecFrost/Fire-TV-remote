@@ -11,6 +11,10 @@ import android.net.wifi.WifiManager;
 import android.view.*;
 import android.widget.*;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.text.method.PasswordTransformationMethod;
+import android.view.inputmethod.EditorInfo;
 import java.util.*;
 import java.util.concurrent.*;
 public class MainActivity extends Activity {
@@ -19,6 +23,9 @@ public class MainActivity extends Activity {
  final int bg=0xff101010,panel=0xff222222,accent=0xffff7900,light=0xfff8f5f1;
  SharedPreferences prefs;TextView status,device;LinearLayout controls;Button connect;FireClient client,pending;
  boolean busy,paired,commandPending;
+ KeyboardPanel activeKeyboard;
+ Runnable vaultAfterAuth;
+ static final int VAULT_AUTH=317;
  LinearLayout padPanel;
  FrameLayout movementArea;
  Wheel wheel;
@@ -109,7 +116,7 @@ public class MainActivity extends Activity {
  void headerMenu(){
   if(busy)return;
   if(holdTarget!=null){releaseHold();return;}
-  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.7.2").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
+  new AlertDialog.Builder(this).setTitle("Local Fire Remote v0.8").setItems(new String[]{"Devices","Reconnect","Wake Fire TV","Toggle power"},(d,i)->{if(i==0)devices();else if(!paired)devices();else if(i==1){FireClient c=client;job("Reconnecting…",c::reconnect,()->message("Connected"));}else if(i==2)wake();else confirmPower();}).show();
  }
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(light);return t;}
  GradientDrawable gradient(int[] colors,int stroke,float radius){
@@ -343,45 +350,186 @@ public class MainActivity extends Activity {
   if(horizontal)padX-=Math.copySign(amount,value);else padY-=Math.copySign(amount,value);
   command(c->c.direction(key,ms));
  }
- @Override protected void onPause(){if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();super.onPause();}
+ @Override protected void onPause(){if(activeKeyboard!=null)activeKeyboard.suspendLive();if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();super.onPause();}
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused){if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();}}
  void wake(){command(c->{c.activateRemote();c.status();});}
  void confirmPower(){new AlertDialog.Builder(this).setTitle("Toggle TV power?").setMessage("Works only on supported devices or HDMI-CEC setups.").setNegativeButton("Cancel",null).setPositiveButton("Toggle",(d,w)->command(c->c.key("power"))).show();}
  void keyboard(){
-  if(!paired||client==null||busy||commandPending)return;
-  final FireClient target=client;
-  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(18),dp(6),dp(18),dp(12));
-  TextView result=label("Open the TV text field, then Check field. Send uses the modern keyboard protocol; Legacy is an explicit alternative.",13);
-  content.addView(result);
-  EditText input=new EditText(this);input.setHint("Type here");input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setMinLines(2);content.addView(input);
-  LinearLayout actions=row(content);
-  Button check=button("Check field",false),legacy=button("Legacy",false),send=button("Send",true);
-  actions.addView(check,weight(48));actions.addView(legacy,weight(48));actions.addView(send,weight(48));
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Fire TV keyboard").setView(content).setNegativeButton("Close",null).create();
-  java.util.function.IntConsumer run=kind->{
-   if(!dialog.isShowing()||busy||commandPending||client!=target||!paired)return;
-   final String text=input.getText().toString();
-   if(kind!=0&&text.isEmpty()){result.setText("Enter some text first.");return;}
-   busy=true;connect.setEnabled(false);check.setEnabled(false);legacy.setEnabled(false);send.setEnabled(false);
-   result.setText(kind==0?"Checking TV keyboard…":"Sending text…");
+  if(!paired||client==null||busy||commandPending||activeKeyboard!=null)return;
+  activeKeyboard=new KeyboardPanel(client);activeKeyboard.show();
+ }
+ void unlockVault(Runnable action,TextView feedback){
+  KeyguardManager lock=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+  if(lock==null||!lock.isDeviceSecure()){feedback.setText("Set a phone PIN, pattern or password before using Saved text.");return;}
+  Intent intent=lock.createConfirmDeviceCredentialIntent("Unlock saved text","Confirm your phone screen lock");
+  if(intent==null){feedback.setText("Screen-lock authentication unavailable.");return;}
+  vaultAfterAuth=action;
+  try{startActivityForResult(intent,VAULT_AUTH);}catch(Exception ex){vaultAfterAuth=null;feedback.setText("Could not open phone authentication.");}
+ }
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==VAULT_AUTH){Runnable action=vaultAfterAuth;vaultAfterAuth=null;if(result==RESULT_OK&&action!=null&&!isDestroyed())action.run();}
+ }
+ final class KeyboardPanel {
+  final FireClient target;
+  final EditText input;
+  final TextView result;
+  final Switch live,hide;
+  final Button check,legacy,send,backspace,clear,save,load;
+  final AlertDialog dialog;
+  boolean changing,working,liveReady,closed;
+  int generation;
+  String confirmed;
+  final Runnable pendingSync=()->syncLive();
+  KeyboardPanel(FireClient target){
+   this.target=target;
+   LinearLayout content=new LinearLayout(MainActivity.this);content.setOrientation(1);content.setPadding(dp(16),dp(4),dp(16),dp(10));
+   result=label("Open the TV text field. Enable Live to sync edits, or use Send.",13);content.addView(result);
+   input=new EditText(MainActivity.this);input.setHint("Type here");
+   input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+   input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+   input.setMinLines(1);input.setMaxLines(3);input.setSaveEnabled(false);input.setFreezesText(false);
+   input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4096)});
+   if(Build.VERSION.SDK_INT>=26)input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+   content.addView(input);
+   LinearLayout switches=row(content);
+   live=new Switch(MainActivity.this);live.setText("Live typing");live.setTextColor(light);switches.addView(live,new LinearLayout.LayoutParams(0,dp(44),1));
+   hide=new Switch(MainActivity.this);hide.setText("Hide text");hide.setTextColor(light);switches.addView(hide,new LinearLayout.LayoutParams(0,dp(44),1));
+   LinearLayout edit=row(content);backspace=button("Backspace",false);clear=button("Clear",false);edit.addView(backspace,weight(44));edit.addView(clear,weight(44));
+   LinearLayout saved=row(content);save=button("Save text",false);load=button("Saved text",false);saved.addView(save,weight(44));saved.addView(load,weight(44));
+   LinearLayout actions=row(content);check=button("Check field",false);legacy=button("Legacy",false);send=button("Send",true);
+   actions.addView(check,weight(44));actions.addView(legacy,weight(44));actions.addView(send,weight(44));
+   ScrollView scroll=new ScrollView(MainActivity.this);scroll.addView(content);
+   dialog=new AlertDialog.Builder(MainActivity.this).setTitle("Fire TV keyboard").setView(scroll).setNegativeButton("Close",null).create();
+   live.setOnCheckedChangeListener((v,on)->{if(changing)return;if(on)enableLive();else suspendLive();});
+   hide.setOnCheckedChangeListener((v,on)->{
+    if(on)suspendLive();
+    int pos=input.getSelectionEnd();
+    input.setTransformationMethod(on?PasswordTransformationMethod.getInstance():null);
+    if(pos>=0&&pos<=input.length())input.setSelection(pos);
+   });
+   input.addTextChangedListener(new TextWatcher(){
+    public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+    public void onTextChanged(CharSequence s,int start,int before,int count){}
+    public void afterTextChanged(Editable e){if(!changing&&liveReady&&live.isChecked())scheduleSync();}
+   });
+   backspace.setOnClickListener(v->{
+    Editable text=input.getText();int a=input.getSelectionStart(),b=input.getSelectionEnd();
+    if(a<0||b<0){a=b=text.length();}
+    int start=Math.min(a,b),end=Math.max(a,b);
+    if(start==end&&start>0)start=Character.offsetByCodePoints(text,start,-1);
+    if(start<end)text.delete(start,end);
+    if(!liveReady)result.setText("Draft edited. Send to apply, or enable Live typing.");
+   });
+   clear.setOnClickListener(v->{input.setText("");if(!liveReady)result.setText("Draft cleared. Send attempts to clear the TV field.");});
+   check.setOnClickListener(v->manual(0));legacy.setOnClickListener(v->manual(1));send.setOnClickListener(v->manual(2));
+   save.setOnClickListener(v->saveText());load.setOnClickListener(v->loadText());
+   dialog.setOnDismissListener(d->{closed=true;suspendLive();changing=true;input.setText("");confirmed=null;vaultAfterAuth=null;if(activeKeyboard==this)activeKeyboard=null;});
+  }
+  void show(){dialog.show();if(dialog.getWindow()!=null){dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}}
+  boolean valid(){return !closed&&dialog.isShowing()&&!isDestroyed()&&paired&&client==target;}
+  void suspendLive(){
+   generation++;liveReady=false;confirmed=null;handler.removeCallbacks(pendingSync);
+   changing=true;live.setChecked(false);changing=false;
+  }
+  void setText(String text){changing=true;input.setText(text);input.setSelection(input.length());changing=false;}
+  void scheduleSync(){handler.removeCallbacks(pendingSync);handler.postDelayed(pendingSync,280);}
+  void working(boolean on){
+   working=on;busy=on;connect.setEnabled(!on);
+   check.setEnabled(!on);legacy.setEnabled(!on);send.setEnabled(!on);save.setEnabled(!on);load.setEnabled(!on);
+  }
+  void enableLive(){
+   if(!valid()||working||busy||hide.isChecked()){suspendLive();result.setText("Live needs an available, non-hidden text field.");return;}
+   final String draft=input.getText().toString();final int token=++generation;
+   working(true);result.setText("Reading TV field…");
+   io.execute(()->{
+    FireClient.KeyboardState state=null;String error=null;
+    try{state=target.keyboardState();if(!state.readable())throw new java.io.IOException("This TV field cannot be read; use manual Send");}
+    catch(Exception ex){error=failure(ex);}
+    final FireClient.KeyboardState observed=state;final String problem=error;
+    runOnUiThread(()->{
+     if(isDestroyed())return;working(false);
+     if(!valid()||generation!=token||!live.isChecked())return;
+     if(problem!=null){suspendLive();result.setText(problem);return;}
+     if(!draft.isEmpty()&&!draft.equals(observed.text)){suspendLive();result.setText("Draft differs from TV. Send it manually, or clear the draft and enable Live again.");return;}
+     if(observed.text.length()>4096){suspendLive();result.setText("TV field is too long for live editing.");return;}
+     if(!input.getText().toString().equals(draft)){suspendLive();result.setText("Draft changed while connecting. Enable Live again.");return;}
+     confirmed=observed.text;setText(confirmed);liveReady=true;result.setText("Live typing ready. Edits, Backspace and Clear sync to the TV.");
+    });
+   });
+  }
+  void syncLive(){
+   if(!valid()||!liveReady||!live.isChecked())return;
+   if(working||busy){scheduleSync();return;}
+   final String next=input.getText().toString(),previous=confirmed;final int token=generation;
+   if(previous==null||next.equals(previous))return;
+   working(true);result.setText("Updating TV…");
+   io.execute(()->{
+    String error=null;try{target.replaceVerified(previous,next);}catch(Exception ex){error=failure(ex);}
+    final String problem=error;
+    runOnUiThread(()->{
+     if(isDestroyed())return;working(false);
+     if(!valid()||generation!=token||!liveReady)return;
+     if(problem!=null){suspendLive();result.setText(problem);return;}
+     confirmed=next;result.setText("Live — TV text confirmed");
+     if(!input.getText().toString().equals(confirmed))scheduleSync();
+    });
+   });
+  }
+  void manual(int kind){
+   if(!valid()||working||busy||commandPending)return;
+   final String draft=input.getText().toString();
+   suspendLive();working(true);result.setText(kind==0?"Checking TV keyboard…":"Sending text…");
    io.execute(()->{
     String feedback;
     try{
-     if(kind==0){FireClient.KeyboardState state=target.keyboardState();feedback=state.summary()+(state.active()?" — ready for modern text input.":" — not recognized as active. Try the Fire TV home search field.");}
-     else if(kind==1){target.legacyText(text);feedback="Legacy request accepted. Check whether the text appeared on the TV.";}
-     else feedback=target.checkedText(text);
+     if(kind==0){FireClient.KeyboardState state=target.keyboardState();feedback=state.summary()+(state.readable()?" — live editing may be supported.":" — live readback unavailable.");}
+     else if(kind==1){target.legacyText(draft);feedback="Legacy request accepted. Check the TV field.";}
+     else if(draft.isEmpty()){
+      FireClient.KeyboardState state=target.keyboardState();
+      if(!state.readable())throw new java.io.IOException("Cannot verify clearing this TV field");
+      target.replaceVerified(state.text,"");feedback="TV field confirmed empty.";
+     }else feedback=target.checkedText(draft);
     }catch(Exception ex){feedback="Keyboard request failed — "+failure(ex);}
     final String output=feedback;
-    runOnUiThread(()->{
-     if(isDestroyed())return;
-     busy=false;connect.setEnabled(true);check.setEnabled(true);legacy.setEnabled(true);send.setEnabled(true);
-     if(dialog.isShowing())result.setText(output);
-     message(output);
-    });
+    runOnUiThread(()->{if(isDestroyed())return;working(false);if(valid())result.setText(output);message(output);});
    });
-  };
-  check.setOnClickListener(v->run.accept(0));legacy.setOnClickListener(v->run.accept(1));send.setOnClickListener(v->run.accept(2));
-  dialog.show();
+  }
+  void saveText(){
+   if(!valid()||working)return;
+   final String value=input.getText().toString();
+   if(value.isEmpty()){result.setText("Enter text before saving.");return;}
+   suspendLive();
+   EditText name=new EditText(MainActivity.this);name.setSingleLine(true);name.setHint("e.g. Streaming account email");name.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);name.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+   name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+   AlertDialog naming=new AlertDialog.Builder(MainActivity.this).setTitle("Save encrypted text").setMessage("Use a label, not your password, as the name. Saved values stay on this phone.").setView(name).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{
+    String label=name.getText().toString().trim();if(label.isEmpty()){result.setText("A label is required.");return;}
+    unlockVault(()->{if(!valid())return;try{new TextVault(MainActivity.this).save(label,value);result.setText("Saved securely on this phone.");}catch(Exception ex){result.setText("Could not save encrypted text. Confirm screen lock and try again.");}},result);
+   }).create();naming.show();naming.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  }
+  void loadText(){
+   if(!valid()||working)return;
+   suspendLive();
+   unlockVault(()->{
+    if(!valid())return;
+    try{
+     TextVault vault=new TextVault(MainActivity.this);
+     List<String> names=vault.names();
+     if(names.isEmpty()){result.setText("No saved text yet.");return;}
+     AlertDialog picker=new AlertDialog.Builder(MainActivity.this).setTitle("Saved text").setItems(names.toArray(new String[0]),(d,i)->{
+      String name=names.get(i);
+      AlertDialog options=new AlertDialog.Builder(MainActivity.this).setTitle(name).setItems(new String[]{"Load into editor","Delete saved entry"},(x,which)->{
+       try{
+        if(which==0){String value=vault.load(name);if(value==null)throw new java.io.IOException("Missing entry");suspendLive();hide.setChecked(true);setText(value);result.setText("Loaded locally. Focus the intended TV field, then tap Send. Nothing sent yet.");}
+        else{
+         AlertDialog confirm=new AlertDialog.Builder(MainActivity.this).setTitle("Delete saved text?").setMessage(name).setNegativeButton("Cancel",null).setPositiveButton("Delete",(c,w)->{try{vault.remove(name);result.setText("Saved entry deleted.");}catch(Exception ex){result.setText("Unlock Saved text again to delete.");}}).create();confirm.show();confirm.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+       }catch(Exception ex){result.setText("Unlock Saved text again to access this entry.");}
+      }).create();options.show();options.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+     }).setNegativeButton("Close",null).create();picker.show();picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }catch(Exception ex){result.setText("Unable to unlock saved text. Check your screen lock.");}
+   },result);
+  }
  }
  void apps(){String[] names={"Netflix","YouTube","Prime Video","Disney+"};String[] packages={"com.netflix.ninja","com.amazon.firetv.youtube","com.amazon.cloud9","com.disney.disneyplus"};new AlertDialog.Builder(this).setTitle("Launch installed app").setItems(names,(d,i)->command(c->c.launch(packages[i]))).show();}
  final class Wheel extends View {
@@ -452,5 +600,5 @@ public class MainActivity extends Activity {
   @Override public boolean performClick(){super.performClick();if(holdTarget!=null)releaseHold();else command(c->c.key("select"));return true;}
  }
 
- @Override protected void onDestroy(){if(layoutAnimator!=null)layoutAnimator.cancel();if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();handler.removeCallbacksAndMessages(null);io.shutdown();super.onDestroy();}
+ @Override protected void onDestroy(){vaultAfterAuth=null;if(activeKeyboard!=null)activeKeyboard.suspendLive();if(layoutAnimator!=null)layoutAnimator.cancel();if(wheel!=null)wheel.clearPress();stopPad();padGesture++;releaseHold();handler.removeCallbacksAndMessages(null);io.shutdown();super.onDestroy();}
 }

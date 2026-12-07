@@ -129,21 +129,34 @@ final class FireClient {
  void play()throws Exception{request("POST","/v1/media?action=play",null,false);}
  void scan(String d)throws Exception{request("POST","/v1/media?action=scan",new JSONObject().put("direction",d).put("durationInSeconds","10").put("speed","1"),false);}
  static final class KeyboardState {
-  final String state,mode;
-  KeyboardState(String state,String mode){this.state=state;this.mode=mode;}
+  final String state,mode,text;
+  KeyboardState(String state,String mode,String text){this.state=state;this.mode=mode;this.text=text;}
   boolean active(){return "visible".equalsIgnoreCase(state)||"text".equalsIgnoreCase(state);}
+  boolean readable(){return active()&&text!=null&&!mode.toLowerCase(java.util.Locale.ROOT).matches(".*(password|pin|secret|secure).*");}
   String summary(){return "State: "+state+" / Mode: "+mode;}
  }
  KeyboardState keyboardState()throws Exception{
   String raw=request("GET","/v1/FireTV/keyboard",null,false);
   JSONObject data;
   try{data=new JSONObject(raw);}catch(org.json.JSONException bad){throw new IOException("TV returned an unrecognized keyboard-state response");}
-  // Deliberately ignore the returned field text; never display or log it.
+  // Text is used transiently for explicit live synchronization; never log it.
   String state=data.optString("state","unknown");
   String mode=data.isNull("mode")?"none":data.optString("mode","unknown");
   if(!state.matches("[a-zA-Z0-9_-]{1,40}"))state="unknown";
   if(!mode.matches("[a-zA-Z0-9_-]{1,40}"))mode="unknown";
-  return new KeyboardState(state,mode);
+  return new KeyboardState(state,mode,data.isNull("text")?null:data.optString("text",null));
+ }
+ void replaceVerified(String previous,String next)throws Exception{
+  KeyboardState before=keyboardState();
+  if(!before.readable())throw new IOException("TV field cannot be verified; use manual Send");
+  if(!before.text.equals(previous))throw new IOException("TV field changed; turn Live on again to resync");
+  if(previous.equals(next))return;
+  request("POST","/v1/FireTV/keyboard",body("text",next),false);
+  KeyboardState after=keyboardState();
+  if(after.readable()&&!next.equals(after.text)&&previous.equals(after.text)){
+   Thread.sleep(180);after=keyboardState();
+  }
+  if(!after.readable()||!next.equals(after.text))throw new IOException("TV did not confirm replacement; live typing stopped. Check the TV field");
  }
  String checkedText(String t)throws Exception{
   boolean checked=true;

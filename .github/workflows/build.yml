@@ -32,38 +32,38 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.7.2.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Local-Fire-Remote-0.8.apk
       - name: Verify APK before publishing
         shell: bash
         run: |
-          APK=Local-Fire-Remote-0.7.2.apk
+          APK=Local-Fire-Remote-0.8.apk
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee apk-metadata.txt
-          grep -F "package: name='dev.ron.locremote' versionCode='10' versionName='0.7.2'" apk-metadata.txt
+          grep -F "package: name='dev.ron.locremote' versionCode='11' versionName='0.8'" apk-metadata.txt
           sha256sum "$APK" > "$APK.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: Local-Fire-Remote-0.7.2
+          name: Local-Fire-Remote-0.8
           path: |
-            Local-Fire-Remote-0.7.2.apk
-            Local-Fire-Remote-0.7.2.apk.sha256
+            Local-Fire-Remote-0.8.apk
+            Local-Fire-Remote-0.8.apk.sha256
             apk-metadata.txt
           if-no-files-found: error
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.7.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.7.2 Local-Fire-Remote-0.7.2.apk Local-Fire-Remote-0.7.2.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          if gh release view v0.8 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.8 Local-Fire-Remote-0.8.apk Local-Fire-Remote-0.8.apk.sha256 --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create v0.7.2 Local-Fire-Remote-0.7.2.apk Local-Fire-Remote-0.7.2.apk.sha256 --target "$GITHUB_SHA" --title "Local Fire Remote v0.7.2" --notes "Keyboard state diagnostics, modern input readiness check, persistent text editor and explicit legacy input. Hardware retest required." --repo "$GITHUB_REPOSITORY"
+            gh release create v0.8 Local-Fire-Remote-0.8.apk Local-Fire-Remote-0.8.apk.sha256 --target "$GITHUB_SHA" --title "Local Fire Remote v0.8" --notes "Live keyboard synchronization with verified field replacement, Backspace/Clear, and local screen-lock-protected encrypted saved text. Hardware retest required." --repo "$GITHUB_REPOSITORY"
           fi
       - name: Verify published APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir release-check
-          gh release download v0.7.2 --pattern Local-Fire-Remote-0.7.2.apk --dir release-check --repo "$GITHUB_REPOSITORY"
-          cmp Local-Fire-Remote-0.7.2.apk release-check/Local-Fire-Remote-0.7.2.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release-check/Local-Fire-Remote-0.7.2.apk
+          gh release download v0.8 --pattern Local-Fire-Remote-0.8.apk --dir release-check --repo "$GITHUB_REPOSITORY"
+          cmp Local-Fire-Remote-0.8.apk release-check/Local-Fire-Remote-0.8.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release-check/Local-Fire-Remote-0.8.apk
